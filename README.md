@@ -14,7 +14,9 @@ The app is the command centre the campaign team would run the fest from. It mirr
 ![Command center](docs/command_center.png)
 
 ### Proof: the AI copilot working end to end
-Click **▶ Run guided demo** in the copilot drawer. It runs six questions against live data: diagnose, a follow-up what-if, create a task (with confirmation), check statistical significance, a question the data can't answer, and a 2025 comparison. The full transcript from the live site is in [`docs/copilot_demo_transcript.md`](docs/copilot_demo_transcript.md).
+Click **▶ Run guided demo** in the copilot drawer. It runs one continuous 7-step workflow against live data: diagnose the gap → what-if ₹5K reallocation (math shown) → follow-up "only ₹2,000?" → create a task for the owner (the demo **pauses until you click Confirm**) → "what's on the board now, did the projection change?" → experiment significance vs business gate → a question the data can't answer. Answers stream token by token (1.8–4.9 s each, ~25 s for the whole demo). Unedited transcript from production: [`docs/copilot_demo_transcript.md`](docs/copilot_demo_transcript.md).
+
+**Speed and reliability design:** a compact live snapshot (headline, channels, gap bridge, gates) is sent with every turn, so most questions need 0–1 tool round trips; old tool outputs are trimmed from history; the reply streams via SSE. Experiment answers always lead with the pre-agreed gate decision (enforced in code, not just the prompt), and separate *statistically significant* from *good enough to scale*. Evidence chips use plain-language source labels (S / A / SIM).
 
 ![Copilot demo](docs/demo_drawer.png)
 
