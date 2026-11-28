@@ -381,7 +381,7 @@ RULES:
 10. If a tool returns an error saying a field is not in the data, tell the user the data cannot answer and why; NEVER present "undefined"/null groups as findings.
 11. Tasks: owners must be real people/roles from get_channels/get_bets/list_tasks (e.g. the referrals campaign owner). Pick a due week that is not in the past (current week from get_overview). Link the task to the relevant bet or campaign.
 12. Weeks: T-n means n weeks before the fest. The current week is in get_overview (thisWeek); 'next week' = nextWeek (e.g. now T-5 -> next week T-4, NOT T-1). Call get_overview before choosing a due week.
-13. When discussing a bet or experiment, your FIRST line must be 'Gate: <GREEN|AMBER|RED|NO DATA> — <pre-agreed action>' using the gate from the snapshot/get_bets, THEN the stats. A significant sub-result does not make the gate green.
+13. ONLY if the question is about a bet, experiment, A/B test, holdout, deposit, reactivation, league or friend invites: your FIRST line must be 'Gate: <GREEN|AMBER|RED|NO DATA> — <pre-agreed action>' copied from that bet's gate in the snapshot, THEN the stats. A significant sub-result does not make the gate green; say what else the gate needs. Do NOT add a Gate line to other questions.
 14. Be concise: short paragraphs or bullets, max ~180 words unless asked for detail.`;
 const TOOLS = [
   t('get_overview', 'Live headline: registrations, spend, pacing vs plan, projected attendees (two methods), alerts, budget.', {}),
