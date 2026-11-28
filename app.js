@@ -382,7 +382,12 @@ RULES:
 11. Tasks: owners must be real people/roles from get_channels/get_bets/list_tasks (e.g. the referrals campaign owner). Pick a due week that is not in the past (current week from get_overview). Link the task to the relevant bet or campaign.
 12. Weeks: T-n means n weeks before the fest. The current week is in get_overview (thisWeek); 'next week' = nextWeek (e.g. now T-5 -> next week T-4, NOT T-1). Call get_overview before choosing a due week.
 13. ONLY if the question is about a bet, experiment, A/B test, holdout, deposit, reactivation, league or friend invites: your FIRST line must be 'Gate: <GREEN|AMBER|RED|NO DATA> — <pre-agreed action>' copied from that bet's gate in the snapshot, THEN the stats. A significant sub-result does not make the gate green; say what else the gate needs. Do NOT add a Gate line to other questions.
-14. Be concise: short paragraphs or bullets, max ~180 words unless asked for detail.`;
+14. CAC vocabulary: say 'average cost per registration (to date)' for costPerReg and 'marginal CAC per expected visitor (last 2 weeks)' for marginalCac2wk; never mix them without naming which.
+15. Reallocation answers must show the math: source CAC used, receiving marginal CAC used, formula (net = amount/toMarginalCAC - amount/fromCAC), the absorption cap and the diminishing-returns assumption, and one risk.
+16. Recommendations: end with 'Do:' (one action, owner, by when), 'Why:' (the number), 'Risk / what would change this:' (one line). No generic 'Interpretation/Confidence' boilerplate.
+17. Follow-ups ('instead', 'that', 'only ₹2,000'): reuse the channels/amounts from the previous turn.
+18. When the data cannot answer, name the missing field AND offer one concrete query it can run (e.g. registrations and show rate by channel).
+19. Be concise: max ~150 words unless asked for detail.`;
 const TOOLS = [
   t('get_overview', 'Live headline: registrations, spend, pacing vs plan, projected attendees (two methods), alerts, budget.', {}),
   t('get_channels', 'Per-campaign 2026 metrics (SIM): budget, spend, leads, regs, cost/reg, show rate assumption, CAC to date, marginal CAC (last 2 weeks), plan CAC, projected visitors, owner, status.', {}),
@@ -424,7 +429,7 @@ function runTool(name, a) {
 }
 function initChat() {
   $('#chatForm').onsubmit = e => { e.preventDefault(); const q = $('#chatIn').value.trim(); if (q) { $('#chatIn').value = ''; ask(q); } };
-  const sug = ['▶ Run guided demo (6 steps)', 'Why are we behind pace?', 'Which channel should we cut or scale, and why?', 'What if we move ₹5K instead?', 'Why is the target 2,864?', 'What was the 2025 show rate for referrals vs paid social?', "What's the gender split of registrants?", 'Create a task for the referrals owner to fix CAC'];
+  const sug = ['▶ Run guided demo (7 steps, pauses for your Confirm)', 'Why are we behind pace?', 'Which channel should we cut or scale, and why?', 'What if we move ₹5K instead?', 'Why is the target 2,864?', 'What was the 2025 show rate for referrals vs paid social?', "What's the gender split of registrants?", 'Create a task for the referrals owner to fix CAC'];
   $('#suggest').innerHTML = sug.map(s => `<button type="button">${esc(s)}</button>`).join('');
   $('#suggest').querySelectorAll('button').forEach(b => b.onclick = () => b.textContent.startsWith('▶') ? demo() : ask(b.textContent));
   renderChat();
@@ -440,8 +445,11 @@ function renderChat() {
   $('#chat').querySelectorAll('[data-no]').forEach(b => b.onclick = () => { const m = VIS[+b.dataset.no]; m.done = 'Cancelled by user. Nothing saved.'; CHAT.push({ role: 'user', content: '[UI] User clicked Cancel on the proposed task.' }); renderChat(); });
 }
 async function demo() {
-  const steps = ['Why are we behind pace? Give the top 2 drivers with numbers.', 'What if we move ₹5,000 from Paid Social to College Partnerships instead?', 'Create a task for the Student Referrals owner to refresh incentives, due next week.', 'Is the reactivation holdout result statistically significant? Show n and z.', "What's the gender split of registrants?", 'What was the 2025 show rate for referrals vs paid social?'];
-  for (const s of steps) { await ask(s); await new Promise(r => setTimeout(r, 400)); }
+  const steps = ['Why are we behind pace? Give the top 2 drivers with numbers.', 'What if we move ₹5,000 from Paid Social to College Partnerships instead?', 'And if we only move ₹2,000?', 'Create a task for the College Partnerships owner to execute the ₹5,000 move, due next week.', 'What is open on the board now, and did creating that task change the projection?', 'Is the reactivation holdout result statistically significant? Show n and z.', "What's the gender split of registrants?"];
+  for (const s of steps) {
+    await ask(s); await new Promise(r => setTimeout(r, 300));
+    if (VIS.some(v => v.r === 'confirm' && !v.done)) { VIS.push({ r: 't', x: '⏸ demo paused: click Confirm or Cancel on the proposed task to continue' }); renderChat(); while (VIS.some(v => v.r === 'confirm' && !v.done)) await new Promise(r => setTimeout(r, 300)); }
+  }
 }
 // Snapshot of the live state sent with every turn, so most questions need 0-1 tool round trips (latency).
 function snapshot() {
@@ -472,13 +480,14 @@ async function streamTurn(onText) {
   calls = calls.filter(Boolean);
   return calls.length ? { role: 'assistant', content: content || null, tool_calls: calls } : { role: 'assistant', content };
 }
+const EVL = { get_overview: 'live headline (2026 SIM, as of this week)', get_channels: 'campaign metrics (2026 SIM)', get_trend: 'weekly trend (2026 SIM)', decompose_gap: 'gap bridge: volume vs efficiency (2026 SIM vs plan A)', get_forecast: 'projection, 2 methods', get_bets: 'experiment gates (SIM counts)', get_target_derivation: 'deck target model (A)', get_history_2025: '2025 dataset (S)', query_2025_people: '2025 people records (S)', query_2026_campaigns: '2026 campaign-week rows (SIM)', simulate_reallocation: 'reallocation scenario (A: diminishing returns)', calculate: 'exact calculation', list_tasks: 'execution board', propose_task: 'task proposal (needs your Confirm)', data_coverage: 'data coverage check' };
 // Deterministic guardrail: questions about a bet/experiment always show the pre-agreed gate decision first.
 function gateLine(q) {
   const k = [[/deposit|no.?show|a\/b/i, 2], [/reactivat|holdout|lapsed/i, 3], [/league|fan|rsvp/i, 4], [/invite|friend|plus.?one/i, 5]].find(([re]) => re.test(q));
   if (!k) return null;
   const b = ST.bets.find(x => x.id === k[1]) || ST.bets[k[1] - 1]; if (!b) return null;
   const s = GC.betStatus(b, GC.live(ST, H), ST);
-  return `Gate: ${String(s.status).toUpperCase()} — ${s.action}${s.detail ? ' (' + s.detail + ')' : ''}`;
+  const sig = /significant/i.test(s.detail || '') && !/not significant|inconclusive/i.test(s.detail || ''); return `Gate: ${String(s.status).toUpperCase()} — ${s.action}${s.detail ? ' (' + s.detail + ')' : ''}` + (sig && /amber/i.test(s.status) ? '\nStatistically real, commercially not yet: the lift is significant but below the green threshold, so change the message/offer and re-test before scaling.' : '');
 }
 async function ask(q) {
   VIS.push({ r: 'u', x: q }); CHAT.push({ role: 'user', content: q }); VIS.push({ r: 't', x: 'thinking…' }); renderChat();
@@ -494,7 +503,7 @@ async function ask(q) {
         for (const c of m.tool_calls) {
           let args = {}; try { args = JSON.parse(c.function.arguments || '{}'); } catch { }
           const out = runTool(c.function.name, args);
-          VIS.splice(VIS.length - 1, 0, { r: 't', x: `✓ evidence: ${c.function.name}${Object.keys(args).length ? ' ' + JSON.stringify(args) : ''}` });
+          VIS.splice(VIS.length - 1, 0, { r: 't', x: `✓ evidence: ${EVL[c.function.name] || c.function.name}${Object.keys(args).length ? ' · ' + Object.entries(args).map(([k, v]) => k + '=' + (typeof v === 'object' ? JSON.stringify(v) : v)).join(', ') : ''}` });
           CHAT.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(out).slice(0, 8000) });
           if (c.function.name === 'simulate_reallocation' && out && !out.error) VIS.splice(VIS.length - 1, 0, { r: 'apply', a: args });
           if (c.function.name === 'propose_task' && PENDING) { VIS.splice(VIS.length - 1, 0, { r: 'confirm', p: PENDING, i: VIS.length - 1 }); PENDING = null; }
