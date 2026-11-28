@@ -472,6 +472,14 @@ async function streamTurn(onText) {
   calls = calls.filter(Boolean);
   return calls.length ? { role: 'assistant', content: content || null, tool_calls: calls } : { role: 'assistant', content };
 }
+// Deterministic guardrail: questions about a bet/experiment always show the pre-agreed gate decision first.
+function gateLine(q) {
+  const k = [[/deposit|no.?show|a\/b/i, 2], [/reactivat|holdout|lapsed/i, 3], [/league|fan|rsvp/i, 4], [/invite|friend|plus.?one/i, 5]].find(([re]) => re.test(q));
+  if (!k) return null;
+  const b = ST.bets.find(x => x.id === k[1]) || ST.bets[k[1] - 1]; if (!b) return null;
+  const s = GC.betStatus(b, GC.live(ST, H), ST);
+  return `Gate: ${String(s.status).toUpperCase()} — ${s.action}${s.detail ? ' (' + s.detail + ')' : ''}`;
+}
 async function ask(q) {
   VIS.push({ r: 'u', x: q }); CHAT.push({ role: 'user', content: q }); VIS.push({ r: 't', x: 'thinking…' }); renderChat();
   const t0 = performance.now();
@@ -493,7 +501,8 @@ async function ask(q) {
         }
         renderChat(); continue;
       }
-      if (!live) { VIS.pop(); VIS.push({ r: 'a', x: m.content || '(no answer)' }); }
+      if (!live) { VIS.pop(); live = { r: 'a', x: m.content || '(no answer)' }; VIS.push(live); }
+      const g = gateLine(q); if (g && !/^\s*Gate:/i.test(live.x)) live.x = g + '\n\n' + live.x; // guarantee: experiment answers always lead with the decision
       VIS.push({ r: 't', x: `answered in ${((performance.now() - t0) / 1000).toFixed(1)}s` });
       VIS.forEach((v, i) => { if (v.r === 'confirm') v.i = i; }); renderChat(); return;
     }
