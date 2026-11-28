@@ -188,7 +188,7 @@
     const usable = Math.min(amount, headroom);
     const lost = amount / fc, gained = usable / tc;
     return { from: f.name, to: t.name, amount, absorbedByReceivingChannel: usable, fromCacVisitor: Math.round(fc), toMarginalCacVisitor: Math.round(tc), visitorsLost: Math.round(lost), visitorsGained: Math.round(gained), netVisitors: Math.round(gained - lost),
-      newProjected: Math.min(L.cap, L.projected + Math.round(gained - lost)), type: 'SCENARIO estimate, not a forecast', assumption: 'A: receiving channel marginal CAC = recent CAC x sqrt(1 + amount/budget) (diminishing returns), floored at 90% of plan CAC; receiving channel can absorb at most +100% of its budget; source channel loses visitors at its recent CAC', formula: 'net = amount / toMarginalCAC - amount / fromCAC' };
+      newProjected: Math.min(L.cap, L.projected + Math.round(gained - lost)), warning: usable < amount ? `${t.name} can only absorb Rs ${Math.round(usable)} of the Rs ${amount} (cap: +100% of its Rs ${t.budget} budget); the rest would sit unspent, so this move is NOT recommended at this size.` : null, type: 'SCENARIO estimate, not a forecast', assumption: 'A: receiving channel marginal CAC = recent CAC x sqrt(1 + amount/budget) (diminishing returns), floored at 90% of plan CAC; receiving channel can absorb at most +100% of its budget; source channel loses visitors at its recent CAC', formula: 'net = amount / toMarginalCAC - amount / fromCAC' };
   }
 
 
