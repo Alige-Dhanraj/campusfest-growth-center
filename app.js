@@ -13,7 +13,7 @@ async function boot() {
   BASE = await (await fetch('data/campusfest2025.json')).json();
   H = GC.hist(BASE);
   try { ST = JSON.parse(localStorage.getItem(KEY)); } catch { ST = null; }
-  if (!ST || ST.version !== 1) ST = GC.seed2026(H);
+  if (!ST || ST.version !== 2) ST = GC.seed2026(H);
   $('#weekSel').innerHTML = Array.from({ length: 6 }, (_, i) => `<option value="${i + 1}">${tw(i + 1)} (week ${i + 1} of 10)</option>`).join('');
   $('#weekSel').onchange = e => { ST.currentWeek = +e.target.value; save('Data as-of week set to ' + tw(ST.currentWeek)); };
   document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { TAB = b.dataset.t; document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b)); render(); });

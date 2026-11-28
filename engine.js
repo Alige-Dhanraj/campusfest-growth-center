@@ -70,7 +70,7 @@
         const regs = Math.round(spend / (cpr * ((drift[c] || [])[w - 1] || 1)));
         weeks.push({ w, spend, leads: Math.round(regs / 0.8 * (0.95 + rnd() * 0.1)), regs });
       }
-      return { id: 'K' + (i + 1), channel: c, name: CH_LABEL[c], owner: owners[c], budget: plan[c], status: 'active', showRate: +show.toFixed(3), planCostPerReg: +cpr.toFixed(1), weeks, tag: h ? 'S rates, A plan' : 'A' };
+      return { id: 'K' + (i + 1), startWeek: startW, channel: c, name: CH_LABEL[c], owner: owners[c], budget: plan[c], status: 'active', showRate: +show.toFixed(3), planCostPerReg: +cpr.toFixed(1), weeks, tag: h ? 'S rates, A plan' : 'A' };
     });
     const bets = [
       { id: 1, name: 'Move money to cheaper channels', lift: 320, conf: .8, cost: 102000, owner: 'Channel lead', start: 'T-10', signal: 'auto: worst marginal CAC per verified visitor among proven channels, last 2 weeks (per-channel gate)', metric: null, green: 'value <= 165', amber: 'value <= 200', unit: 'Rs per visitor', red: '> Rs 200: move next Rs 10K to next-cheapest channel', amberAct: 'refresh incentives', greenAct: 'scale' },
@@ -87,9 +87,11 @@
       { id: 'T6', title: 'Brief creators on cut: wind down creator spend', owner: 'Nisha Rao', due: 'T-7', status: 'in progress', link: 'Bet 1' },
       { id: 'T5', title: 'Confirm day-2 capacity with venue', owner: 'Ops lead', due: 'T-3', status: 'todo', link: 'Bet 5' },
     ];
-    return { version: 1, currentWeek: 6, campaigns, bets, tasks, depositUplift: 0.03, log: [] };
+    return { version: 2, currentWeek: 6, campaigns, bets, tasks, depositUplift: 0.03, log: [] };
   }
 
+  // share of a campaign's final registrations normally in by week cw, given its start week (S curve, rescaled)
+  function cShare(H, c, cw) { const s0 = (c.startWeek || 1) > 1 ? H.curve[c.startWeek - 2] : 0; return Math.max(0.05, (H.curve[cw - 1] - s0) / (1 - s0)); }
   // ---------- live 2026 metrics ----------
   function live(st, H) {
     const cw = st.currentWeek;
@@ -99,8 +101,9 @@
       const spend = sum(ws, 'spend'), regs = sum(ws, 'regs'), leads = sum(ws, 'leads');
       const last2 = ws.slice(-2), l2s = sum(last2, 'spend'), l2r = sum(last2, 'regs');
       const show = Math.min(0.98, c.showRate + (c.channel === 'league' || c.channel === 'reactivation' ? 0 : st.depositUplift));
-      const projRegs = c.status === 'stopped' ? regs : regs / share;
-      const projSpend = c.status === 'stopped' ? spend : Math.min(c.budget, spend / share);
+      const sh = cShare(H, c, cw);
+      const projRegs = c.status === 'stopped' ? regs : regs / sh;
+      const projSpend = c.status === 'stopped' ? spend : Math.min(c.budget, spend / sh);
       return { ...c, spend, regs, leads, show, projRegs, projSpend,
         costPerReg: regs ? spend / regs : null, cacVisitor: regs ? spend / (regs * show) : null,
         recentCacVisitor: l2r ? l2s / (l2r * show) : null,
@@ -110,7 +113,7 @@
     const regs = sum(rows, 'regs'), spend = sum(rows, 'spend'), leads = sum(rows, 'leads');
     const projRegs = sum(rows, 'projRegs'), projReg_vis = sum(rows, 'projVisitors');
     const projected = Math.min(CAP, Math.round(projReg_vis + WALKINS));
-    const planRegsToDate = Math.round(3430 * share);
+    const planRegsToDate = Math.round(3430 * share); // plan curve (deck): 3,430 regs x 2025 cumulative share
     const proven = rows.filter(r => ['ambassadors', 'college_partners', 'referrals', 'community', 'organic'].includes(r.channel));
     const pl2s = proven.reduce((a, r) => a + sum(r.weeks.filter(x => x.w <= cw).slice(-2), 'spend'), 0);
     const pl2v = proven.reduce((a, r) => a + sum(r.weeks.filter(x => x.w <= cw).slice(-2), 'regs') * r.show, 0);
@@ -159,7 +162,7 @@
     const toAtt = r => Math.min(CAP, Math.round(r * show + WALKINS));
     return { weeksElapsed: cw, weeksLeft: WEEKS - cw, regsToDate: L.regs, blendedShowRate: +show.toFixed(3),
       linear: { regs: linRegs, attendees: toAtt(linRegs), method: 'regs to date + (avg weekly regs x weeks left). Ignores the late-registration surge, so it UNDER-states.' },
-      seasonal: { regs: seasRegs, attendees: toAtt(seasRegs), method: `regs to date / ${(L.share * 100).toFixed(0)}% (share of 2025 registrations normally in by this week, S). Assumes 2026 timing mirrors 2025 (A).` },
+      seasonal: { regs: seasRegs, attendees: toAtt(seasRegs), method: `per campaign: regs to date / share of 2025 registrations normally in by this week (overall ${(L.share * 100).toFixed(0)}% at this week, S; rescaled for campaigns that start later). Assumes 2026 timing mirrors 2025 (A).` },
       plan: 2864, cap: CAP, note: 'Range = linear (low) to seasonal (high). Attendees = regs x blended show rate + 125 walk-ins, capped at venue cap.' };
   }
 
@@ -168,7 +171,7 @@
     // registration gap vs plan-to-date split into spend (volume) effect and efficiency (cost per reg) effect, per channel
     const L = live(st, H), share = L.share;
     const out = L.rows.map(r => {
-      const planSpend = r.budget * share, planRegs = planSpend / r.planCostPerReg;
+      const planSpend = r.budget * cShare(H, r, L.cw), planRegs = planSpend / r.planCostPerReg;
       const volumeEffect = (r.spend - planSpend) / r.planCostPerReg;           // regs gained/lost from spending more/less than plan
       const efficiencyEffect = r.regs - r.spend / r.planCostPerReg;            // regs gained/lost from cost per reg vs plan
       return { channel: r.name, planRegsToDate: Math.round(planRegs), actualRegs: r.regs, gap: Math.round(r.regs - planRegs), volumeEffect: Math.round(volumeEffect), efficiencyEffect: Math.round(efficiencyEffect),
