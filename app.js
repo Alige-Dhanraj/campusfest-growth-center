@@ -1,181 +1,231 @@
-/* CampusFest Growth Center - UI + AI copilot. All numbers come from engine.js over one live state. */
+/* CampusFest Growth Center - UI. All numbers come from engine.js over one live state (ST). */
 const KEY = 'gc_state_v1';
-let BASE, H, ST, TAB = 'overview', charts = [];
+let BASE, H, ST, TAB = 'home', charts = [];
 const $ = s => document.querySelector(s);
 const fmt = n => n == null || isNaN(n) ? '–' : Math.round(n).toLocaleString('en-IN');
 const rs = n => n == null || isNaN(n) ? '–' : '₹' + fmt(n);
+const rsk = n => n == null || isNaN(n) ? '–' : '₹' + (Math.abs(n) >= 1e5 ? (n / 1e5).toFixed(2) + 'L' : Math.abs(n) >= 1000 ? (n / 1000).toFixed(1) + 'K' : fmt(n));
 const pct = (n, d = 0) => n == null || isNaN(n) ? '–' : (n * 100).toFixed(d) + '%';
+const sgn = n => (n > 0 ? '+' : '') + fmt(n);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const tw = w => 'T-' + (GC.WEEKS + 1 - w);
+const dueW = d => +String(d).replace(/[^0-9]/g, '') || 0;
+const overdue = () => ST.tasks.filter(t => t.status !== 'done' && dueW(t.due) > GC.WEEKS + 1 - ST.currentWeek);
+const maxWeek = () => Math.max(...ST.campaigns.map(c => c.weeks.length));
+const gateOf = v => v == null ? 'grey' : v <= 165 ? 'green' : v <= 200 ? 'amber' : 'red';
+const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); setTimeout(() => t.classList.remove('on'), 2200); };
+const TITLES = { home: ['Command center', 'Are we on track for 2,864 verified attendees, and what should we do this week?'], channels: ['Channels', 'Where registrations come from, what they cost, and why we are off plan'], bets: ['Experiments & bets', 'Five bets with gates agreed in advance: scale, change or stop'], execute: ['Execution', 'Tasks, owners and weekly campaign actuals. Edits update every number and the AI.'], plan: ['Plan & model', 'How the 2,864 target is built, and a budget scenario simulator'], history: ['2025 baseline', 'What actually happened last year (provided dataset, deduplicated)'] };
 
-function save(note) { if (note) ST.log.unshift({ at: new Date().toLocaleString(), note }); ST.log = ST.log.slice(0, 200); localStorage.setItem(KEY, JSON.stringify(ST)); render(); }
+function save(note) { if (note) ST.log.unshift({ at: new Date().toLocaleString(), note }); ST.log = ST.log.slice(0, 200); localStorage.setItem(KEY, JSON.stringify(ST)); render(); if (note) toast('Saved · ' + note.slice(0, 60)); }
 async function boot() {
   BASE = await (await fetch('data/campusfest2025.json')).json();
   H = GC.hist(BASE);
   try { ST = JSON.parse(localStorage.getItem(KEY)); } catch { ST = null; }
   if (!ST || ST.version !== 4) ST = GC.seed2026(H);
   $('#weekSel').onchange = e => { ST.currentWeek = +e.target.value; save('Data as-of week set to ' + tw(ST.currentWeek)); };
-  document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { TAB = b.dataset.t; document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b)); render(); });
-  $('#resetBtn').onclick = () => { if (confirm('Reset all 2026 edits, tasks and chat back to the original seeded data? (2025 source data is never changed.)')) { ST = GC.seed2026(H); CHAT = []; localStorage.removeItem(KEY); save('Reset to original data'); renderChat(); } };
+  document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dataset.t));
+  $('#menuBtn').onclick = e => { e.stopPropagation(); $('#menuPop').classList.toggle('open'); };
+  document.addEventListener('click', () => $('#menuPop').classList.remove('open'));
+  $('#resetBtn').onclick = () => { if (confirm('Reset all 2026 edits, tasks and chat back to the original data? (2025 source data never changes.)')) { ST = GC.seed2026(H); CHAT = []; VIS = []; localStorage.removeItem(KEY); save('Reset to original data'); renderChat(); } };
   $('#exportBtn').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(ST, null, 1)], { type: 'application/json' })); a.download = 'growth-center-state.json'; a.click(); };
   $('#importInp').onchange = async e => { try { const j = JSON.parse(await e.target.files[0].text()); if (!j.campaigns || !j.bets) throw 0; ST = j; save('Imported data file'); } catch { alert('Not a valid Growth Center export.'); } };
+  $('#aiBtn').onclick = () => toggleAI(); $('#cpClose').onclick = () => toggleAI(false);
   initChat(); render();
 }
+function go(t) { TAB = t; document.querySelectorAll('#nav button').forEach(x => x.classList.toggle('on', x.dataset.t === t)); render(); $('#main').scrollTop = 0; }
+function toggleAI(open) { const c = $('#copilot'); const o = open ?? c.classList.contains('closed'); c.classList.toggle('closed', !o); setTimeout(() => charts.forEach(ch => ch.resize()), 220); }
+function askAI(q) { toggleAI(true); ask(q); }
 
-// ---------------- views ----------------
-function maxWeek() { return Math.max(...ST.campaigns.map(c => c.weeks.length)); }
 function render() {
-  $('#weekSel').innerHTML = Array.from({ length: maxWeek() }, (_, i) => `<option value="${i + 1}">${tw(i + 1)} (week ${i + 1} of 10)</option>`).join('');
+  $('#weekSel').innerHTML = Array.from({ length: maxWeek() }, (_, i) => `<option value="${i + 1}">${tw(i + 1)} · week ${i + 1} of 10</option>`).join('');
   $('#weekSel').value = ST.currentWeek;
+  $('#title').textContent = TITLES[TAB][0]; $('#subtitle').textContent = TITLES[TAB][1];
   charts.forEach(c => c.destroy()); charts = [];
   const L = GC.live(ST, H);
-  $('#view').innerHTML = ({ overview, channels, bets, execute, history, about })[TAB](L);
+  $('#view').innerHTML = ({ home, channels, bets, execute, plan, history })[TAB](L);
   bind(L);
 }
-const banner = () => `<div class="alert warn small"><b>2026 = simulated demo scenario (SIM).</b> 2025 numbers are from the provided dataset (S). Plan numbers are assumptions (A). Anything you edit is tagged USER. Use <b>Reset</b> to restore the original data.</div>`;
 
-function alerts(L) {
-  return GC.alertsList(ST, H).map(x => `<div class="alert ${x.level === 'green' ? 'ok' : x.level === 'amber' ? 'warn' : ''}">${esc(x.text)}</div>`).join('');
+// ---------- insight engine: ranked "needs attention" items, each with an action ----------
+function insights(L) {
+  const out = [], D = GC.decompose(ST, H), F = GC.forecasts(ST, H);
+  const worst = D.byChannel[0];
+  if (worst && worst.gap < -10) {
+    const eff = Math.abs(worst.efficiencyEffect) >= Math.abs(worst.volumeEffect);
+    out.push({ sev: 'red', score: Math.abs(worst.gap) * 3, title: `${worst.channel} is ${fmt(-worst.gap)} registrations behind plan`, why: eff ? `Each rupee buys fewer sign-ups: cost per registration ${rs(worst.actualCostPerReg)} vs plan ${rs(worst.planCostPerReg)} (efficiency ${sgn(worst.efficiencyEffect)}). It is the biggest single contributor to the ${fmt(-D.total.gap)}-registration gap.` : `It has spent less than planned (volume ${sgn(worst.volumeEffect)}). It is the biggest single contributor to the ${fmt(-D.total.gap)}-registration gap.`,
+      acts: [['Simulate a fix', `sim:${L.rows.find(r => r.name === worst.channel)?.channel}`], ['Ask AI why', `ai:Why is ${worst.channel} behind plan? Use decompose_gap and get_trend and recommend an action.`]] });
+  }
+  for (const r of L.rows.filter(r => r.status !== 'stopped' && r.recentCacVisitor > 200)) out.push({ sev: 'red', score: 60 + r.spend / 1000, title: `${r.name}: ${rs(r.recentCacVisitor)} per visitor, above the ₹200 guardrail`, why: `Planned to be cut (deck). It still has ${rsk(r.budget - r.spend)} unspent; moving it to a proven channel buys more visitors.`, acts: [['Simulate move', `sim:${r.channel}`], ['Create task', `task:Wind down ${r.name} and move remaining budget|${r.owner}|Bet 1`]] });
+  const b1 = GC.betStatus(ST.bets[0], L, ST);
+  if (b1.status === 'amber') out.push({ sev: 'amber', score: 70, title: `${L.bet1Channel} marginal CAC is ${rs(b1.value)}: amber (₹166–200)`, why: `Plan was ${rs(L.rows.find(r => r.name === L.bet1Channel)?.planCacVisitor)}. Pre-agreed action: refresh incentives before moving money.`, acts: [['Create task', `task:Refresh ${L.bet1Channel} incentives (CAC ${rs(b1.value)} amber)|${L.rows.find(r => r.name === L.bet1Channel)?.owner}|Bet 1`], ['Ask AI', `ai:Why has ${L.bet1Channel} CAC risen? Show the weekly trend.`]] });
+  for (const b of ST.bets.slice(1)) { const s = GC.betStatus(b, L, ST); if (s.status === 'amber' || s.status === 'red') out.push({ sev: s.status, score: s.status === 'red' ? 65 : 40, title: `Bet ${b.id} · ${b.name}: ${s.status}`, why: s.detail, acts: [['Open experiment', 'go:bets'], ['Create task', `task:${b.name}: ${s.action}|${b.owner}|Bet ${b.id}`]] }); }
+  const od = overdue(); if (od.length) out.push({ sev: 'red', score: 45, title: `${od.length} overdue task${od.length > 1 ? 's' : ''}`, why: od.map(t => `“${t.title}” (${t.owner}, due ${t.due})`).join('; '), acts: [['Open board', 'go:execute']] });
+  const g = ST.guard; if (g.nps != null && g.nps < 30) out.push({ sev: 'red', score: 55, title: `NPS ${g.nps} below +30`, why: 'Guardrail breached.', acts: [['Ask AI', 'ai:NPS is below the guardrail. What should we check?']] });
+  return out.sort((a, b) => b.score - a.score).slice(0, 5);
 }
-const dueW = d => +String(d).replace(/[^0-9]/g, '') || 0;               // 'T-6' -> 6
-const overdue = () => ST.tasks.filter(t => t.status !== 'done' && dueW(t.due) > GC.WEEKS + 1 - ST.currentWeek); // due week already passed
+const actBtn = ([label, a]) => `<button class="chip-btn" data-act="${esc(a)}">${esc(label)}</button>`;
 
-function overview(L) {
-  const F = GC.forecasts(ST, H);
-  const peak = GC.peakOccupancy(Math.min(F.seasonal.attendees, L.cap));
-  const st = r => r;
-  return `${banner()}
-  <h2>Are we on track for 2,864 verified unique attendees?</h2><p class="sub">Data as of ${tw(L.cw)} (week ${L.cw} of 10). North-star: each external person once, admitted + verified at the gate.</p>
-  <div class="grid g4">
-    ${kpi('Projected attendees', `${fmt(F.linear.attendees)}–${fmt(F.seasonal.attendees)}`, `plan 2,864 · stretch 3,584 · safe 2,494`, F.seasonal.attendees >= 2864)}
-    ${kpi('Registrations to date', fmt(L.regs), `plan-to-date ${fmt(L.plan.planRegsToDate)} (${pct(L.pacing)} of pace)`, L.pacing >= 1)}
-    ${kpi('Spend to date', rs(L.spend), `${pct(L.spend / 300000)} of ₹3L · plan-to-date ${rs(300000 * L.share)}`, true)}
-    ${kpi('Blended CAC (expected visitors)', rs(L.blendedCac), `plan ₹105 · 2025 ₹134 (S)`, L.blendedCac <= 105)}
+// ---------- views ----------
+const wk = w => ST.campaigns.reduce((a, c) => a + ((c.weeks[w - 1] || {}).regs || 0), 0);
+function home(L) {
+  const F = GC.forecasts(ST, H), D = GC.decompose(ST, H), lo = F.linear.attendees, hi = F.seasonal.attendees, plan = 2864;
+  const short = plan - hi, sev = hi >= plan ? 'green' : hi >= plan * 0.95 ? 'amber' : 'red';
+  const top2 = D.byChannel.filter(x => x.gap < 0).slice(0, 2);
+  const peak = GC.peakOccupancy(Math.min(hi, L.cap));
+  const gates = ST.bets.map(b => GC.betStatus(b, L, ST).status), gc = k => gates.filter(x => x === k).length;
+  const ins = insights(L);
+  const rows = [...L.rows].sort((a, b) => (b.recentCacVisitor || 0) - (a.recentCacVisitor || 0));
+  return `
+  <div class="card hero">
+    <div>
+      <div class="eyebrow">Outlook · ${tw(L.cw)} · ${GC.WEEKS - L.cw} weeks to go</div>
+      <div class="big">${hi >= plan ? `On track: projected <strong>${fmt(lo)}–${fmt(hi)}</strong> verified attendees vs the 2,864 plan.` : `Projected <strong>${fmt(lo)}–${fmt(hi)}</strong> verified attendees: <em>${fmt(short)}–${fmt(plan - lo)} short</em> of the 2,864 plan.`}</div>
+      <div class="why">${top2.length ? `Main drivers: ${top2.map(x => `<b>${esc(x.channel)}</b> (${sgn(x.gap)} regs, ${Math.abs(x.efficiencyEffect) >= Math.abs(x.volumeEffect) ? 'costlier sign-ups' : 'under-spend'})`).join(' and ')}. Registrations are at ${pct(L.pacing)} of plan-to-date.` : 'All channels at or above plan-to-date.'}</div>
+      <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><span class="status ${sev}"><span class="dot ${sev}"></span>${sev === 'green' ? 'On track' : sev === 'amber' ? 'At risk' : 'Off track'}</span><button class="chip-btn" data-act="ai:Why are we behind pace and what are the top 2 actions this week?">✦ Ask AI: why, and what to do</button></div>
+    </div>
+    <div>${rangeBar(lo, hi, L.cap)}</div>
   </div>
-  <h3>Alerts (auto, from the deck's rules)</h3>${alerts(L)}
-  <div class="grid g2">
-    <div class="card"><h3>Funnel · 2026 to date vs plan vs 2025 (S)</h3>${funnel(L)}</div>
-    <div class="card"><h3>North-star pacing · cumulative registrations</h3><canvas id="cPace"></canvas><div class="small muted">Plan line = each campaign's planned registrations × 2025 cumulative share by week (S), rescaled for late starts; the same formula drives pacing, alerts and the gap breakdown.</div></div>
+  <div class="grid g-7-5" style="margin-top:16px">
+    <div class="card"><div class="ch"><div><h3>Needs attention</h3><div class="sub">Ranked by impact on the 2,864 target · each comes with the pre-agreed action</div></div></div>
+      <div class="inbox">${ins.map((x, i) => `<div class="ins"><div class="rank ${x.sev}">${i + 1}</div><div><div class="t">${esc(x.title)}</div><div class="w">${esc(x.why)}</div><div class="acts">${x.acts.map(actBtn).join('')}</div></div></div>`).join('') || '<div class="muted">Nothing needs attention. 🎉</div>'}</div></div>
+    <div class="card"><div class="ch"><div><h3>Funnel</h3><div class="sub">2026 to date vs plan-to-date (marker) · conversion vs 2025</div></div></div>${funnel(L, F)}
+      <div class="grid g2" style="margin-top:16px;gap:10px">${mini('Peak-day occupancy', pct(peak), peak < .95 ? 'within cap' : 'above 95% alert', peak < .95)}${mini('Overdue tasks', overdue().length, 'on the board', !overdue().length)}${mini('NPS', ST.guard.nps ?? 'no data', 'alert below +30', ST.guard.nps == null ? null : ST.guard.nps >= 30)}${mini('Deposit complaints', ST.guard.complaintsPct == null ? 'no data' : ST.guard.complaintsPct + '%', 'alert above 2%', ST.guard.complaintsPct == null ? null : ST.guard.complaintsPct <= 2)}</div></div>
   </div>
-  <h3>Forecast · two methods (shown together on purpose)</h3>
-  <div class="grid g2">
-    <div class="card small"><b>Linear pace: ${fmt(F.linear.attendees)}</b> attendees (${fmt(F.linear.regs)} regs)<br>${esc(F.linear.method)}</div>
-    <div class="card small"><b>2025 seasonality: ${fmt(F.seasonal.attendees)}</b> attendees (${fmt(F.seasonal.regs)} regs)<br>${esc(F.seasonal.method)}</div>
+  <div class="grid g4" style="margin-top:16px">
+    ${kpi('Registrations to date', fmt(L.regs), `${pct(L.pacing)} of plan-to-date (${fmt(L.plan.planRegsToDate)}) · this week ${fmt(wk(L.cw))} (${sgn(wk(L.cw) - wk(L.cw - 1))} vs last)`, L.pacing >= 1 ? 'up' : L.pacing >= .9 ? 'am' : 'dn', 'spReg', 'SIM')}
+    ${kpi('Spend to date', rsk(L.spend), `${pct(L.spend / 300000)} of ₹3L · plan-to-date ${rsk(300000 * L.share)}`, L.spend <= 300000 * L.share * 1.05 ? 'up' : 'am', 'spSpend', 'SIM')}
+    ${kpi('Cost per expected visitor', rs(L.blendedCac), `plan ₹105 · 2025 ₹134`, L.blendedCac <= 105 ? 'up' : L.blendedCac <= 134 ? 'am' : 'dn', 'spCac', 'SIM')}
+    ${kpi('Bet gates', `<span style="color:var(--g)">${gc('green')}</span> · <span style="color:var(--a)">${gc('amber')}</span> · <span style="color:var(--r)">${gc('red')}</span>`, `green · amber · red · ${gc('no data')} not started`, gc('red') ? 'dn' : gc('amber') ? 'am' : 'up', null, '')}
   </div>
-  <h3>Guardrail metrics · alert limits (deck slide 3)</h3>
-  <div class="grid g4">
-    ${guard('Peak-day occupancy', pct(peak), `${fmt(peak * 2500)} of 2,500 seats on the busier day (attendees × 1.354 × 51.5%); deck view: ${pct(Math.min(F.seasonal.attendees, L.cap) * 1.354 / 5000)} of 5,000 seat-days · alert at 95% peak-day`, peak < .95)}
-    ${guard('Worst marginal CAC', rs(Math.max(...L.rows.filter(r => r.recentCacVisitor && r.status !== 'stopped').map(r => r.recentCacVisitor))), 'last 2 weeks, per channel · alert above ₹200', Math.max(...L.rows.filter(r => r.recentCacVisitor && r.status !== 'stopped').map(r => r.recentCacVisitor)) <= 200)}
-    ${guard('NPS (would-recommend)', ST.guard.nps == null ? 'no data yet' : ST.guard.nps, 'gate survey on event days · alert below +30', ST.guard.nps == null ? null : ST.guard.nps >= 30)}
-    ${guard('Deposit complaints', ST.guard.complaintsPct == null ? 'no data yet' : ST.guard.complaintsPct + '%', 'deposit test starts T-4 · alert above 2%', ST.guard.complaintsPct == null ? null : ST.guard.complaintsPct <= 2)}
-  </div>
-  <div class="row small" style="margin-top:6px">Enter guardrail readings (USER): NPS <input id="gNps" type="number" value="${ST.guard.nps ?? ''}" style="width:70px"> Deposit complaints % <input id="gCmp" type="number" step="0.1" value="${ST.guard.complaintsPct ?? ''}" style="width:70px"> <span class="muted">blank = no data</span></div>
-  <h3>Why 2,864? (target derivation, from the deck)</h3><div class="card small">${derivationHtml()}</div>`;
+  <div class="sec"><h2>Channel scorecard</h2><button class="ghost sm" data-act="go:channels">Open channels →</button></div>
+  <div class="card" style="padding:6px 8px"><table><thead><tr><th>Channel</th><th>Budget used</th><th>Regs vs plan-to-date</th><th>Marginal CAC (2 wk)</th><th>vs plan</th><th>Gate</th><th>Trend</th></tr></thead><tbody>
+  ${rows.map(r => { const d = D.byChannel.find(x => x.channel === r.name) || {}; const g = gateOf(r.recentCacVisitor); const vs = r.recentCacVisitor && r.planCacVisitor ? r.recentCacVisitor / r.planCacVisitor - 1 : null;
+    return `<tr><td><b>${esc(r.name)}</b> <span class="muted xs">${esc(r.owner)}</span></td><td><span class="mini"><b style="width:${Math.min(100, r.budgetUsed * 100)}%"></b></span> <span class="xs muted">${pct(r.budgetUsed)}</span></td><td>${fmt(r.regs)} <span class="delta ${d.gap >= 0 ? 'up' : 'dn'}">${sgn(d.gap)}</span></td><td><b>${rs(r.recentCacVisitor)}</b></td><td class="delta ${vs > 0.05 ? 'dn' : 'up'}">${vs == null ? '–' : (vs > 0 ? '+' : '') + pct(vs)}</td><td><span class="pill ${g}"><span class="dot ${g}"></span>${g === 'grey' ? 'n/a' : g}</span></td><td><canvas id="tr_${r.id}" width="90" height="26" style="width:90px;height:26px"></canvas></td></tr>`; }).join('')}
+  </tbody></table></div>`;
 }
-const kpi = (l, v, d, good) => `<div class="card kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="d ${good ? 'up' : 'dn'}">${d}</div></div>`;
-const guard = (l, v, d, ok) => `<div class="card kpi"><div class="l">${l}</div><div class="v" style="font-size:20px">${v}</div><div class="d">${ok == null ? '<span class="pill grey">no data</span>' : ok ? '<span class="pill green">OK</span>' : '<span class="pill red">ALERT</span>'} <span class="muted">${d}</span></div></div>`;
-function funnel(L) {
-  const F = GC.forecasts(ST, H);
-  const stages = [['Leads', L.leads, 4290, 3500], ['Registrations', L.regs, 3430, 2800], ['Attendees (projected)', F.seasonal.attendees, 2864, 2050]];
-  const max = 4290;
-  return `<div class="funnel">${stages.map(([n, a, p, h], i) => `<div class="st"><div style="width:150px" class="small">${n}</div><div style="flex:1"><div class="bar" style="width:${Math.max(8, a / max * 100)}%">${fmt(a)}</div><div class="ghostbar" style="width:${p / max * 100}%"></div></div><div class="small muted" style="width:150px">plan ${fmt(p)} · 2025 ${fmt(h)}</div></div>`).join('')}
-  <div class="small muted">Conversion to date: lead→reg ${pct(L.regs / L.leads)} (plan 80%, 2025 ${pct(2800 / 3500)}) · expected show rate ${pct(GC.forecasts(ST, H).blendedShowRate, 1)} (plan 79.9%, 2025 68.75% S). Thin bar = full plan; reach (impressions) is not tracked in the 2026 scenario.</div></div>`;
+const kpi = (l, v, d, cls, sp, tag) => `<div class="card kpi"><div class="l"><span>${l}</span>${tag ? `<span class="tag sim">${tag}</span>` : ''}</div><div class="v">${v}</div><div class="d ${cls}">${d}</div>${sp ? `<canvas id="${sp}"></canvas>` : ''}</div>`;
+const mini = (l, v, d, ok) => `<div style="background:var(--bg);border-radius:10px;padding:10px 12px"><div class="xs muted">${l}</div><div style="font-weight:700;font-size:17px">${v}</div><div class="xs ${ok == null ? 'muted' : ok ? 'up' : 'dn'}">${d}</div></div>`;
+function rangeBar(lo, hi, cap) {
+  const W = 460, x = v => 10 + v / 3800 * (W - 20);
+  const tick = (v, c) => `<line x1="${x(v)}" x2="${x(v)}" y1="30" y2="62" stroke="${c}" stroke-width="2"/>`;
+  const lab = (v, l, c, y, anchor) => `<text x="${x(v)}" y="${y}" text-anchor="${anchor}" font-size="11" fill="${c}" font-weight="600">${l}</text>`;
+  return `<svg viewBox="0 0 ${W} 92" width="100%" style="max-width:520px">
+    <rect x="10" y="38" width="${W - 20}" height="16" rx="8" fill="#eef1f7"/>
+    <rect x="${x(lo)}" y="38" width="${Math.max(4, x(hi) - x(lo))}" height="16" rx="8" fill="#2348ff" opacity=".85"/>
+    ${tick(2050, '#94a3b8')}${tick(2494, '#94a3b8')}${tick(2864, '#0f172a')}${tick(cap, '#12a150')}
+    ${lab(2050, '2025 · 2,050', '#94a3b8', 78, 'end')}${lab(2494, 'safe 2,494', '#94a3b8', 22, 'end')}${lab(2864, 'plan 2,864', '#0f172a', 78, 'start')}${lab(cap, 'cap 3,584', '#12a150', 22, 'middle')}
+  </svg>
+  <div style="display:flex;gap:14px;font-size:12px;margin-top:2px"><span><span class="dot" style="background:#2348ff"></span> <b>Projected ${fmt(lo)}–${fmt(hi)}</b></span><span class="muted">gap to plan ${fmt(2864 - hi)}–${fmt(2864 - lo)}</span></div>
+  <div class="xs muted" style="margin-top:4px">Low = linear pace · high = 2025 seasonality · attendees = registrations × expected show rate + 125 walk-ins <span class="tag a">A</span></div>`;
 }
-function derivationHtml() {
-  const d = GC.targetDerivation();
-  return `<b>${esc(d.formula)}</b><ul>${d.levers.map(l => `<li><b>+${l.lift}</b> ${esc(l.bet)}: ${esc(l.calc)} <span class="mono muted">${l.tag}</span></li>`).join('')}</ul>
-  Funnel: ${esc(d.funnel)}<br>Registration bridge: ${esc(d.registrationBridge)}<br>Stretch: ${esc(d.stretch)}<br>Cap: ${esc(d.cap)}<br>Safe: ${esc(d.safe)}<br>CAC: ${esc(d.cac)}<br>Prioritisation: ${esc(d.ev)}<br>Rejected: ${esc(d.rejected)}`;
+function funnel(L, F) {
+  const st = [['Leads', L.leads, GC.planToDate(ST, H, L.cw) / 0.8], ['Registrations', L.regs, L.plan.planRegsToDate], ['Attendees (proj.)', F.seasonal.attendees, 2864]];
+  const max = Math.max(...st.map(s => Math.max(s[1], s[2])));
+  return `<div class="fun">${st.map(([n, a, p]) => `<div class="fstep"><div class="sm">${n}</div><div class="fbar"><div class="act" style="width:${a / max * 100}%"></div><div class="pl" style="left:${p / max * 100}%"></div><span>${fmt(a)}</span></div><div class="xs muted" style="text-align:right">plan ${fmt(p)}</div></div>`).join('')}
+  <div class="xs muted">Lead → registration <b>${pct(L.regs / L.leads)}</b> (2025: 80%) · registration → attendance <b>${pct(F.blendedShowRate)}</b> expected (2025: 68.8%). Attendance is projected until event days.</div></div>`;
 }
 
 function channels(L) {
   const D = GC.decompose(ST, H);
-  return `${banner()}<h2>Which campaigns are working, and where is the bottleneck?</h2><p class="sub">Marginal CAC = last 2 weeks' spend ÷ (registrations × assumed show rate). Plan CAC uses 2025 cost per registration (S) with diminishing returns where spend grows past 2025 (A).</p>
-  <table><tr><th>Campaign</th><th>Owner</th><th>Status</th><th>Budget</th><th>Spent</th><th>Used</th><th>Leads</th><th>Regs</th><th>Lead→reg</th><th>Cost/reg</th><th>Show (A/S)</th><th>CAC to date</th><th>Marginal CAC (2 wk)</th><th>Plan CAC</th><th>Gate</th><th>Proj. visitors (incremental)</th></tr>
-  ${L.rows.map(r => { const g = r.recentCacVisitor == null ? 'grey' : r.recentCacVisitor <= 165 ? 'green' : r.recentCacVisitor <= 200 ? 'amber' : 'red';
-    return `<tr><td>${esc(r.name)} <span class="mono muted small">${esc(r.tag)}</span></td><td>${esc(r.owner)}</td><td>${esc(r.status)}</td><td>${rs(r.budget)}</td><td>${rs(r.spend)}</td><td>${pct(r.budgetUsed)}</td><td>${fmt(r.leads)}</td><td>${fmt(r.regs)}</td><td>${pct(r.regs / r.leads)}</td><td>${rs(r.costPerReg)}</td><td>${pct(r.show)}</td><td>${rs(r.cacVisitor)}</td><td><b>${rs(r.recentCacVisitor)}</b></td><td>${rs(r.planCacVisitor)}</td><td><span class="pill ${g}">${g === 'grey' ? 'n/a' : g}</span></td><td>${fmt(r.projVisitors)}</td></tr>`; }).join('')}
-  </table>
-  <div class="grid g2" style="margin-top:12px">
-    <div class="card"><h3>Marginal CAC vs plan, by channel</h3><canvas id="cCac"></canvas></div>
-    <div class="card"><h3>Registration gap vs plan-to-date: why?</h3>
-      <div class="small">Total gap <b>${fmt(D.total.gap)}</b> regs = volume (spent more/less than plan) <b>${fmt(D.total.volumeEffect)}</b> + efficiency (cost per reg vs plan) <b>${fmt(D.total.efficiencyEffect)}</b></div>
-      <table class="small"><tr><th>Channel</th><th>Plan</th><th>Actual</th><th>Gap</th><th>Volume</th><th>Efficiency</th></tr>${D.byChannel.map(x => `<tr><td>${esc(x.channel)}</td><td>${fmt(x.planRegsToDate)}</td><td>${fmt(x.actualRegs)}</td><td>${fmt(x.gap)}</td><td>${fmt(x.volumeEffect)}</td><td>${fmt(x.efficiencyEffect)}</td></tr>`).join('')}</table>
-      <div class="small muted">${esc(D.formula)}. ${esc(D.showRateNote)}</div></div>
+  return `<div class="grid g2">
+    <div class="card"><h3>Marginal CAC vs plan</h3><div class="sub">Cost per expected visitor, last 2 weeks · green ≤₹165 · amber ₹166–200 · red >₹200</div><canvas id="cCac" height="230"></canvas></div>
+    <div class="card"><h3>Why we are ${fmt(-D.total.gap)} registrations behind plan-to-date</h3><div class="sub">Gap = volume (spent more/less than plan) + efficiency (sign-ups per rupee vs plan) · sums exactly</div><canvas id="cGap" height="230"></canvas></div>
   </div>
-  <h3>Week-over-week registrations by channel</h3><div class="card"><canvas id="cWow"></canvas></div>`;
+  <div class="card" style="margin-top:16px"><h3>Weekly registrations by channel</h3><div class="sub">Spot slowdowns early · click legend items to isolate</div><div style="height:260px"><canvas id="cWow"></canvas></div></div>
+  <div class="sec"><h2>Channel detail</h2></div>
+  <div class="card" style="padding:6px 8px;overflow:auto"><table><thead><tr><th>Channel</th><th>Group</th><th>Budget</th><th>Spent</th><th>Leads</th><th>Regs</th><th>Lead→reg (2025)</th><th>Cost/reg (plan)</th><th>Show rate</th><th>CAC to date</th><th>Marginal CAC</th><th>Proj. visitors</th></tr></thead><tbody>
+  ${L.rows.map(r => { const h = H.channels[r.channel]; return `<tr><td><b>${esc(r.name)}</b></td><td class="xs muted">${['paid_social', 'creators'].includes(r.channel) ? 'being cut' : ['league', 'reactivation'].includes(r.channel) ? 'new bet' : 'proven'}</td><td>${rsk(r.budget)}</td><td>${rsk(r.spend)}</td><td>${fmt(r.leads)}</td><td>${fmt(r.regs)}</td><td>${pct(r.regs / r.leads)} <span class="xs muted">(${h ? pct(h.regs / h.leads) : 'new'})</span></td><td>${rs(r.costPerReg)} <span class="xs muted">(${rs(r.planCostPerReg)})</span></td><td>${pct(r.show)}</td><td>${rs(r.cacVisitor)}</td><td><b class="${gateOf(r.recentCacVisitor) === 'red' ? 'dn' : gateOf(r.recentCacVisitor) === 'amber' ? 'am' : ''}">${rs(r.recentCacVisitor)}</b></td><td>${fmt(r.projVisitors)}</td></tr>`; }).join('')}
+  </tbody></table></div><div class="note">Show rates: 2025 channel actuals <span class="tag s">S</span> + deposit uplift ${pct(L.depositUplift, 1)} (${esc(L.depositUpliftSource)}). League visitors include a ×0.7 overlap haircut.</div>`;
 }
 
 function bets(L) {
-  return `${banner()}<h2>What do we scale, change or stop?</h2><p class="sub">Each bet's gate is agreed in advance (deck slide 3). Status updates automatically from the signal; edit a signal to see the decision change. Ranked by EV = net incremental visitors × confidence.</p>
-  <table><tr><th>#</th><th>Bet</th><th>Lift</th><th>Conf.</th><th>EV</th><th>Cost</th><th>Owner · start</th><th>Live signal (computed from the experiment data below)</th><th>Status</th><th>Decision / next action</th></tr>
-  ${ST.bets.map(b => { const s = GC.betStatus(b, L, ST); return `<tr><td>${b.id}</td><td>${esc(b.name)}</td><td>+${b.lift}</td><td>${pct(b.conf)}</td><td>${Math.round(b.lift * b.conf)}</td><td>${rs(b.cost)}</td><td>${esc(b.owner)} · ${b.start}</td><td class="small" style="text-align:left">${esc(s.detail)}</td><td><span class="pill ${s.status === 'no data' ? 'grey' : s.status}">${s.status}</span></td><td class="small" style="text-align:left">${esc(s.action)}</td></tr>`; }).join('')}</table>
-  <h3>Experiment data (edit as results come in; gates and the copilot recompute instantly)</h3>
-  <div class="grid g2">
-    <div class="card small"><b>Bet 2 · ₹49 deposit A/B (50/50)</b> <span class="muted">${esc(ST.exp.deposit.note)}</span>
-      <table><tr><th>Arm</th><th>Registrants (n)</th><th>Reconfirmed in 72 hr</th><th>Sign-up starts</th><th>Sign-ups completed</th></tr>
-      ${['treat', 'ctrl'].map(k => `<tr><td>${k === 'treat' ? 'Deposit' : 'Control'}</td>${['n', 'reconfirmed', 'signupStarts', 'signupCompleted'].map(f => `<td><input data-exp="deposit.${k}.${f}" type="number" value="${ST.exp.deposit[k][f] ?? ''}" placeholder="–"></td>`).join('')}</tr>`).join('')}</table>
-      <span class="muted">Show-rate uplift used in projections: ${pct(L.depositUplift, 1)} (${esc(L.depositUpliftSource)}).</span></div>
-    <div class="card small"><b>Bet 3 · Reactivation vs 20% holdout</b> <span class="muted">${esc(ST.exp.reactivation.note)}</span>
-      <table><tr><th>Group</th><th>Size (n)</th><th>Registered</th></tr>${['messaged', 'holdout'].map(k => `<tr><td>${k}</td>${['n', 'registered'].map(f => `<td><input data-exp="reactivation.${k}.${f}" type="number" value="${ST.exp.reactivation[k][f] ?? ''}"></td>`).join('')}</tr>`).join('')}</table></div>
-    <div class="card small"><b>Bet 4 · College league pilot</b> <span class="muted">${esc(ST.exp.league.note)}</span><br>
-      Teams signed <input data-exp="league.teamsSigned" type="number" value="${ST.exp.league.teamsSigned ?? ''}"> Fan RSVPs <input data-exp="league.fanRsvps" type="number" value="${ST.exp.league.fanRsvps ?? ''}"> Fans planned per team <input data-exp="league.fansPerTeamPlanned" type="number" value="${ST.exp.league.fansPerTeamPlanned ?? ''}"></div>
-    <div class="card small"><b>Bet 5 · Bring-a-friend day-2 pass</b> <span class="muted">${esc(ST.exp.friend.note)}</span><br>
-      Invites sent <input data-exp="friend.invites" type="number" value="${ST.exp.friend.invites ?? ''}" placeholder="–"> Friend RSVPs <input data-exp="friend.friendRsvps" type="number" value="${ST.exp.friend.friendRsvps ?? ''}" placeholder="–"> <span class="muted">base: 725 two-day attendees (S)</span></div>
-  </div>
-  <div class="grid g2" style="margin-top:12px">
-    <div class="card"><h3>Budget scenario simulator (estimate, not a forecast)</h3>
-      <div class="row">Move <input id="simAmt" type="number" value="10000" style="width:90px"> from <select id="simFrom">${L.rows.map(r => `<option value="${r.channel}" ${r.channel === 'referrals' ? 'selected' : ''}>${r.name}</option>`)}</select> to <select id="simTo">${L.rows.map(r => `<option value="${r.channel}" ${r.channel === 'college_partners' ? 'selected' : ''}>${r.name}</option>`)}</select> <button id="simGo">Simulate</button></div>
-      <div id="simOut" class="small" style="margin-top:8px"></div></div>
-    <div class="card small"><h3>Rejected / deprioritised (deck slide 2)</h3>More paid social: 12% unsubscribe, ₹274 per visitor · Celebrity headliner: over budget · More reminder emails: no effect (69% vs 69%, S) · Bet 5 runs only if day-2 capacity is spare.
-      <h3>Constraints</h3>Venue cap 2,500/day · bets 2 & 3 share the CRM lead · bet 4 needs sponsor prizes · league netted −30%, friend pass −25% for overlap.</div>
+  const X = ST.exp;
+  const inp = (path, v, ph = '–') => `<input data-exp="${path}" type="number" value="${v ?? ''}" placeholder="${ph}">`;
+  const forms = {
+    2: `<table><tr><th>Arm</th><th>n</th><th>Reconfirmed 72h</th><th>Sign-up starts</th><th>Completed</th></tr>${['treat', 'ctrl'].map(k => `<tr><td>${k === 'treat' ? 'Deposit' : 'Control'}</td>${['n', 'reconfirmed', 'signupStarts', 'signupCompleted'].map(f => `<td>${inp(`deposit.${k}.${f}`, X.deposit[k][f])}</td>`).join('')}</tr>`).join('')}</table>`,
+    3: `<table><tr><th>Group</th><th>n</th><th>Registered</th></tr>${['messaged', 'holdout'].map(k => `<tr><td>${k}</td><td>${inp(`reactivation.${k}.n`, X.reactivation[k].n)}</td><td>${inp(`reactivation.${k}.registered`, X.reactivation[k].registered)}</td></tr>`).join('')}</table>`,
+    4: `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">Teams ${inp('league.teamsSigned', X.league.teamsSigned)} Fan RSVPs ${inp('league.fanRsvps', X.league.fanRsvps)} Fans/team ${inp('league.fansPerTeamPlanned', X.league.fansPerTeamPlanned)}</div>`,
+    5: `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">Invites ${inp('friend.invites', X.friend.invites)} Friend RSVPs ${inp('friend.friendRsvps', X.friend.friendRsvps)}</div>`,
+  };
+  const tags = { 1: 'DOUBLE DOWN', 2: 'DOUBLE DOWN', 3: 'TEST CHEAPLY', 4: 'PILOT', 5: 'LOW PRIORITY' };
+  return `<div class="grid g3">${ST.bets.map(b => { const s = GC.betStatus(b, L, ST); const st = s.status === 'no data' ? 'grey' : s.status;
+    return `<div class="card bet"><div class="top"><div><div class="xs muted mono">#${b.id} · ${tags[b.id]}</div><div class="nm">${esc(b.name)}</div><div class="meta">${esc(b.owner)} · starts ${b.start} · ${rsk(b.cost)}</div></div><span class="status ${st}"><span class="dot ${st}"></span>${s.status}</span></div>
+      <div class="ev"><div>Lift<b>+${b.lift}</b></div><div>Confidence<b>${pct(b.conf)}</b></div><div>EV<b>${Math.round(b.lift * b.conf)}</b></div></div>
+      <div class="sig"><b>Live signal:</b> ${esc(s.detail)}</div>
+      <div class="next">→ ${esc(s.action)}</div>
+      ${forms[b.id] ? `<details ${s.status === 'no data' ? '' : ''}><summary>Update experiment data</summary>${forms[b.id]}<div class="xs muted" style="margin-top:6px">${esc((X[{ 2: 'deposit', 3: 'reactivation', 4: 'league', 5: 'friend' }[b.id]] || {}).note || '')}</div></details>` : '<div class="xs muted">Signal computed automatically from channel marginal CAC.</div>'}
+      <div class="acts" style="display:flex;gap:6px"><button class="chip-btn" data-act="ai:Explain bet ${b.id} (${esc(b.name)}): evidence, gate status and what we should do.">✦ Ask AI</button><button class="chip-btn" data-act="task:${esc(b.name)}: ${esc(s.action)}|${esc(b.owner)}|Bet ${b.id}">Create task</button></div></div>`; }).join('')}
+    <div class="card"><h3>Prioritisation</h3><div class="sub">EV = net incremental visitors × confidence</div>
+      <canvas id="cEv" height="170"></canvas>
+      <div class="note"><b>Rejected:</b> more paid social (12% unsubscribe, ₹274/visitor) · celebrity headliner (over budget) · more reminder emails (no effect, 69% vs 69% <span class="tag s">S</span>).<br><b>Constraints:</b> venue 2,500/day · bets 2 &amp; 3 share the CRM lead · bet 4 needs sponsor prizes.</div></div>
   </div>`;
 }
 
 function execute(L) {
-  const od = overdue().map(t => t.id);
-  return `${banner()}<h2>Campaigns & tasks</h2><p class="sub">Edit any number: analytics, alerts, gates and the AI copilot update instantly and the change is saved in this browser.</p>
-  <h3>Campaigns · weekly actuals (spend ₹ / registrations)</h3><div class="row small" style="margin-bottom:6px"><button id="nextWeek">+ Log next week (${tw(Math.min(GC.WEEKS, maxWeek() + 1))})</button><span class="muted">Adds an empty week for every campaign and moves "data as of" forward; type in that week's numbers.</span></div>
-  <table><tr><th>Campaign</th><th>Owner</th><th>Status</th><th>Budget</th><th>Show rate</th>${Array.from({ length: L.cw }, (_, i) => `<th>${tw(i + 1)}</th>`).join('')}</tr>
-  ${ST.campaigns.map((c, ci) => `<tr><td>${esc(c.name)}</td><td><input data-c="${ci}" data-f="owner" value="${esc(c.owner)}" style="width:110px;text-align:left"></td>
-    <td><select data-c="${ci}" data-f="status">${['active', 'paused', 'stopped'].map(s => `<option ${c.status === s ? 'selected' : ''}>${s}</option>`)}</select></td>
-    <td><input data-c="${ci}" data-f="budget" type="number" value="${c.budget}"></td><td><input data-c="${ci}" data-f="showRate" type="number" step="0.01" value="${c.showRate}" style="width:60px"></td>
-    ${Array.from({ length: L.cw }, (_, i) => { const w = c.weeks[i] || { spend: 0, regs: 0 }; return `<td><input data-c="${ci}" data-w="${i}" data-f="spend" type="number" value="${w.spend}" style="width:62px"><br><input data-c="${ci}" data-w="${i}" data-f="regs" type="number" value="${w.regs}" style="width:62px"></td>`; }).join('')}</tr>`).join('')}
-  </table>
-  <div class="row" style="margin:8px 0"><input id="ncName" placeholder="New campaign name"><input id="ncBudget" type="number" placeholder="Budget ₹" style="width:100px"><input id="ncOwner" placeholder="Owner"><button id="ncAdd">Add campaign</button><span class="muted small">New campaigns are tagged USER; show rate defaults to 75% (A).</span></div>
-  <h3>Tasks & action items</h3>
-  <table><tr><th>ID</th><th>Task</th><th>Owner</th><th>Due</th><th>Status</th><th>Linked to</th><th></th></tr>
-  ${ST.tasks.map((t, i) => `<tr style="${od.includes(t.id) ? 'background:#fff5f5' : ''}"><td>${t.id}</td><td><input data-t="${i}" data-f="title" value="${esc(t.title)}" style="width:300px;text-align:left"></td><td><input data-t="${i}" data-f="owner" value="${esc(t.owner)}" style="width:110px;text-align:left"></td>
-   <td><select data-t="${i}" data-f="due">${Array.from({ length: 10 }, (_, k) => `T-${10 - k}`).map(d => `<option ${t.due === d ? 'selected' : ''}>${d}</option>`)}</select>${od.includes(t.id) ? ' <span class="pill red">overdue</span>' : ''}</td>
-   <td><select data-t="${i}" data-f="status">${['todo', 'in progress', 'blocked', 'done'].map(s => `<option ${t.status === s ? 'selected' : ''}>${s}</option>`)}</select></td><td>${esc(t.link || '')}</td><td><button class="ghost" data-del="${i}">✕</button></td></tr>`).join('')}
-  </table>
-  <div class="row" style="margin:8px 0"><input id="ntTitle" placeholder="New task" style="width:280px"><input id="ntOwner" placeholder="Owner"><select id="ntDue">${Array.from({ length: 10 }, (_, k) => `<option>T-${10 - k}</option>`)}</select><input id="ntLink" placeholder="Link (e.g. Bet 1)"><button id="ntAdd">Add task</button></div>
-  <h3>Change log (audit trail)</h3><div class="card small" style="max-height:180px;overflow:auto">${ST.log.map(l => `<div><span class="muted">${esc(l.at)}</span> · ${esc(l.note)}</div>`).join('') || '<span class="muted">No changes yet.</span>'}</div>`;
+  const od = overdue().map(t => t.id), cols = ['todo', 'in progress', 'blocked', 'done'];
+  return `<div class="card"><div class="ch"><div><h3>Task board</h3><div class="sub">Change status with the dropdown · overdue tasks are outlined red · AI-proposed tasks land here after you confirm</div></div></div>
+    <div class="kan">${cols.map(c => { const ts = ST.tasks.filter(t => t.status === c); return `<div class="col"><h4><span>${c.toUpperCase()}</span><span>${ts.length}</span></h4>${ts.map(t => { const i = ST.tasks.indexOf(t); return `<div class="tk ${od.includes(t.id) ? 'od' : ''}"><div class="tt">${esc(t.title)}</div><div class="tm"><span>${esc(t.owner)} · due ${t.due}${od.includes(t.id) ? ' · <b class="dn">overdue</b>' : ''}</span></div><div class="tm" style="margin-top:6px"><span class="xs">${esc(t.link || '')}</span><span><select data-t="${i}" data-f="status">${cols.map(s => `<option ${t.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select> <button class="ghost xs" data-del="${i}" title="Delete">✕</button></span></div></div>`; }).join('')}</div>`; }).join('')}</div>
+    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><input id="ntTitle" placeholder="New task…" style="flex:1;min-width:220px"><select id="ntOwner">${knownOwners().map(o => `<option>${esc(o)}</option>`).join('')}</select><select id="ntDue">${Array.from({ length: 10 }, (_, k) => `<option>T-${10 - k}</option>`).join('')}</select><input id="ntLink" placeholder="Link (e.g. Bet 1)" style="width:130px"><button class="primary" id="ntAdd">Add task</button></div></div>
+  <div class="card" style="margin-top:16px"><div class="ch"><div><h3>Campaigns · weekly actuals</h3><div class="sub">Each cell: spend ₹ (top) and registrations (bottom). Edit any number: every chart, gate, forecast and AI answer updates.</div></div><button class="primary" id="nextWeek">+ Log ${tw(Math.min(GC.WEEKS, maxWeek() + 1))}</button></div>
+    <div style="overflow:auto"><table><thead><tr><th>Campaign</th><th>Owner</th><th>Status</th><th>Budget</th><th>Show</th>${Array.from({ length: maxWeek() }, (_, i) => `<th>${tw(i + 1)}</th>`).join('')}</tr></thead><tbody>
+    ${ST.campaigns.map((c, ci) => `<tr><td><b>${esc(c.name)}</b>${c.tag === 'USER' ? '<span class="tag user">USER</span>' : ''}</td><td><input data-c="${ci}" data-f="owner" value="${esc(c.owner)}" style="width:110px;text-align:left"></td><td><select data-c="${ci}" data-f="status">${['active', 'paused', 'stopped'].map(s => `<option ${c.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></td><td><input data-c="${ci}" data-f="budget" type="number" value="${c.budget}"></td><td><input data-c="${ci}" data-f="showRate" type="number" step="0.01" value="${c.showRate}" style="width:62px"></td>
+      ${Array.from({ length: maxWeek() }, (_, i) => { const w = c.weeks[i] || { spend: 0, regs: 0 }; return `<td><input data-c="${ci}" data-w="${i}" data-f="spend" type="number" value="${w.spend}" style="width:66px"><br><input data-c="${ci}" data-w="${i}" data-f="regs" type="number" value="${w.regs}" style="width:66px;margin-top:3px"></td>`; }).join('')}</tr>`).join('')}
+    </tbody></table></div>
+    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><input id="ncName" placeholder="New campaign name"><input id="ncBudget" type="number" placeholder="Budget ₹" style="width:110px"><input id="ncOwner" placeholder="Owner"><button id="ncAdd">Add campaign</button></div></div>
+  <div class="grid g2" style="margin-top:16px">
+    <div class="card"><h3>Guardrail readings</h3><div class="sub">Enter when collected · blank = no data</div>NPS <input id="gNps" type="number" value="${ST.guard.nps ?? ''}" style="width:80px"> &nbsp; Deposit complaints % <input id="gCmp" type="number" step="0.1" value="${ST.guard.complaintsPct ?? ''}" style="width:80px"></div>
+    <div class="card"><h3>Change log</h3><div class="sub">Every edit is recorded and saved in this browser</div><div style="max-height:150px;overflow:auto;font-size:12px">${ST.log.map(l => `<div><span class="muted">${esc(l.at)}</span> · ${esc(l.note)}</div>`).join('') || '<span class="muted">No changes yet.</span>'}</div></div>
+  </div>`;
+}
+
+function plan(L) {
+  const d = GC.targetDerivation();
+  const steps = [['2025 actual', 2050, 'base'], ...d.levers.map(l => [l.bet, l.lift, 'lift']), ['2026 plan', 2864, 'total'], ['Venue cap', 3584, 'cap']];
+  let run = 0; const max = 3700;
+  const bars = steps.map(([n, v, t]) => { let b, h; if (t === 'base' || t === 'total' || t === 'cap') { b = 0; h = v; run = t === 'base' ? v : run; } else { b = run; h = v; run += v; } return `<div class="c"><div class="lv">${t === 'lift' ? '+' : ''}${fmt(v)}</div><div class="b" style="height:${h / max * 170}px;margin-bottom:${b / max * 170}px;background:${t === 'lift' ? '#2348ff' : t === 'cap' ? '#c7f0d6' : t === 'total' ? '#0f172a' : '#94a3b8'}"></div><div class="lb">${esc(n.replace("Bring back last year's visitors", 'Reactivation').replace('Make sign-ups turn up', 'Show-up (deposit)').replace('Move money to cheaper channels', 'Reallocation').replace('Bring-a-friend day-2 pass', 'Friend pass').replace('College league pilot', 'League pilot'))}</div></div>`; }).join('');
+  return `<div class="grid g-7-5">
+    <div class="card"><h3>Why 2,864? 2,050 → 2,864 (+40%)</h3><div class="sub">Net incremental attendees per bet, after overlap</div><div class="wf">${bars}</div>
+      <table style="margin-top:14px">${d.levers.map(l => `<tr><td>${esc(l.bet)}</td><td style="text-align:left;white-space:normal" class="sm muted">${esc(l.calc)}</td><td><span class="tag a">${esc(l.tag)}</span></td><td><b>+${l.lift}</b></td></tr>`).join('')}</table></div>
+    <div class="card"><h3>Budget scenario simulator</h3><div class="sub">Scenario estimate, not a forecast · diminishing returns on the receiving channel <span class="tag a">A</span></div>
+      <div style="display:grid;gap:8px">Move <input id="simAmt" type="number" value="10000"><label class="xs muted">from</label><select id="simFrom">${L.rows.map(r => `<option value="${r.channel}" ${r.channel === (SIMFROM || 'referrals') ? 'selected' : ''}>${r.name} (${rsk(r.budget - r.spend)} unspent)</option>`).join('')}</select><label class="xs muted">to</label><select id="simTo">${L.rows.map(r => `<option value="${r.channel}" ${r.channel === 'college_partners' ? 'selected' : ''}>${r.name}</option>`).join('')}</select><button class="primary" id="simGo">Run scenario</button></div>
+      <div id="simOut" style="margin-top:12px"></div>
+      <h3 style="margin-top:18px">Targets</h3><table><tr><td>Safe case</td><td>2,494</td></tr><tr><td>Plan (committed)</td><td><b>2,864</b></td></tr><tr><td>Stretch (venue cap)</td><td>3,584</td></tr><tr><td>Cost per attendee</td><td>₹134 → ₹105</td></tr></table>
+      <div class="note">${esc(d.registrationBridge)}<br>${esc(d.cap)}</div></div>
+  </div>`;
 }
 
 function history() {
   const ch = Object.values(H.channels).sort((a, b) => a.cacVisitor - b.cacVisitor);
-  return `<h2>2025 baseline · from the provided dataset (S)</h2><p class="sub">Cleaning rules: visitor = external person with an admitted + verified check-in, deduplicated by person ID; channel = acquisition campaign on the registration; spend net of vendor credits (−₹6.5K); staff/test/internal excluded.</p>
-  <div class="grid g4">${kpi('Verified unique visitors', fmt(H.visitors), `goal 2,200 → −150 (−6.8%)`, false)}${kpi('Registrations', fmt(H.registrations), `goal 3,200 · show rate ${pct(H.showRate, 2)}`, false)}${kpi('Net spend', rs(H.spend), 'of ₹3L budget', true)}${kpi('Day 1 / Day 2 / both', `${fmt(H.day1)} / ${fmt(H.day2)} / ${fmt(H.bothDays)}`, `${fmt(H.walkins)} walk-ins without registration`, true)}</div>
-  <h3>Channels, cheapest cost per visitor first</h3>
-  <table><tr><th>Channel</th><th>Spend</th><th>Impressions</th><th>Leads</th><th>Regs</th><th>Visitors</th><th>Show rate</th><th>Cost/reg</th><th>CAC/visitor</th></tr>${ch.map(c => `<tr><td>${c.name}</td><td>${rs(c.spend)}</td><td>${fmt(c.impressions)}</td><td>${fmt(c.leads)}</td><td>${fmt(c.regs)}</td><td>${fmt(c.visitors)}</td><td>${pct(c.showRate)}</td><td>${rs(c.costPerReg)}</td><td><b>${rs(c.cacVisitor)}</b></td></tr>`).join('')}</table>
-  <div class="card" style="margin-top:12px"><h3>Event-day gate flow · 2025 verified check-ins per hour (S) vs gate capacity</h3><canvas id="cHour"></canvas><div class="small muted">Template for the 2026 hourly gate dashboard on event days. Gate capacity line = 2,500 seats/day ÷ 8 opening hours ≈ 313/hour (A). 2026 hourly data appears only on event days.</div></div>
-  <div class="grid g2" style="margin-top:12px"><div class="card small"><h3>Nurture emails had no effect</h3>Nurtured: ${pct(H.nurture.nurturedShow, 1)} show rate (n=${H.nurture.nurtured}) vs not nurtured ${pct(H.nurture.notNurturedShow, 1)} (n=${H.nurture.notNurtured}). Opted out: ${H.optedOut}.</div>
-  <div class="card small"><h3>Final registration status</h3>${Object.entries(H.statuses).map(([k, v]) => `${k}: ${fmt(v)}`).join(' · ')}. ${H.waitlistedOrInterestedNoShow} waitlisted/interested never attended → bet 2 waitlist release.</div></div>`;
+  return `<div class="grid g4">${kpi('Verified unique visitors', fmt(H.visitors), 'goal 2,200 · −150 (−6.8%)', 'dn', null, '')}${kpi('Registrations', fmt(H.registrations), `goal 3,200 · show rate ${pct(H.showRate, 1)}`, 'dn', null, '')}${kpi('Net spend', rsk(H.spend), 'of ₹3L budget · ₹134 per visitor', 'am', null, '')}${kpi('Day 1 · Day 2 · both', `${fmt(H.day1)} · ${fmt(H.day2)} · ${fmt(H.bothDays)}`, `${H.walkins} walk-ins without sign-up`, 'up', null, '')}</div>
+  <div class="grid g-7-5" style="margin-top:16px">
+    <div class="card"><h3>Cost per verified visitor by channel</h3><div class="sub">Cheap channels also had the best show rates: the core insight behind the plan</div><canvas id="cHist" height="200"></canvas></div>
+    <div class="card"><h3>What 2025 tells us</h3><div class="inbox">
+      <div class="ins"><div class="rank red">1</div><div><div class="t">875 people (31%) signed up but never came</div><div class="w">Show rate 68.8%: the biggest leak → bet 2 (deposit + waitlist release).</div></div></div>
+      <div class="ins"><div class="rank red">2</div><div><div class="t">Paid social and creators cost ₹274–337 per visitor</div><div class="w">4–5× referrals (₹69), and only 50% turned up → cut (bet 1).</div></div></div>
+      <div class="ins"><div class="rank amber">3</div><div><div class="t">Nurture emails had no effect</div><div class="w">${pct(H.nurture.nurturedShow, 1)} vs ${pct(H.nurture.notNurturedShow, 1)} show rate (n=${H.nurture.nurtured} vs ${H.nurture.notNurtured}).</div></div></div>
+      <div class="ins"><div class="rank green">4</div><div><div class="t">${fmt(H.bothDays)} came both days</div><div class="w">A loyal core to seed referrals and the day-2 friend pass (bet 5).</div></div></div>
+    </div></div>
+  </div>
+  <div class="card" style="margin-top:16px"><h3>Event-day gate flow · verified check-ins per hour</h3><div class="sub">2025 actuals <span class="tag s">S</span> · template for the 2026 hourly gate dashboard · capacity line ≈ 313/hour <span class="tag a">A</span></div><canvas id="cHour" height="80"></canvas></div>
+  <div class="card" style="margin-top:16px;padding:6px 8px"><table><thead><tr><th>Channel</th><th>Spend</th><th>Impressions</th><th>Leads</th><th>Regs</th><th>Visitors</th><th>Show rate</th><th>Cost/reg</th><th>Cost/visitor</th></tr></thead><tbody>${ch.map(c => `<tr><td><b>${c.name}</b></td><td>${rsk(c.spend)}</td><td>${fmt(c.impressions)}</td><td>${fmt(c.leads)}</td><td>${fmt(c.regs)}</td><td>${fmt(c.visitors)}</td><td>${pct(c.showRate)}</td><td>${rs(c.costPerReg)}</td><td><b>${rs(c.cacVisitor)}</b></td></tr>`).join('')}</tbody></table></div>
+  <div class="note">Cleaning: visitor = external person, admitted + verified check-in, deduplicated by person ID · spend net of vendor credits (−₹6.5K) · staff/test/internal excluded.</div>`;
 }
 
-function about() {
-  return `<h2>How this works</h2><div class="card small" style="max-width:900px">
-  <p><b>One data engine, four jobs.</b> Measure (funnel, pacing, forecasts, guardrails) → Diagnose (CAC by channel, gap split into volume vs efficiency, week-on-week trends) → Decide (bet gates set in advance, budget simulator) → Execute (campaigns, tasks, owners, deadlines, audit log). Every screen and the AI read the same live data, so an edit anywhere updates everything.</p>
-  <p><b>AI copilot.</b> OpenAI model with tool calling. It cannot see numbers unless it calls a tool; every tool is deterministic JavaScript over the current data. It must check data coverage before answering unfamiliar questions, label S/A/SIM, show formulas, and it can only <i>propose</i> tasks; you confirm before anything is saved.</p>
-  <p><b>Provenance.</b> S = from the 2025 dataset · A = planning assumption · SIM = simulated 2026 campaign data (the fest has not happened) · USER = edited in the app.</p>
-  <p><b>Known limitations.</b> Saved per browser (export/import to move it) · 2026 attendance can't be observed before event days, so attendee numbers are projections · show rates for new bets are assumptions · the simulator is a scenario model with a diminishing-returns assumption.</p></div>`;
+// ---------- bindings ----------
+let SIMFROM = null;
+function runAct(a) {
+  const [k, ...r] = a.split(':'); const v = r.join(':');
+  if (k === 'ai') return askAI(v);
+  if (k === 'go') return go(v);
+  if (k === 'sim') { SIMFROM = v; go('plan'); setTimeout(() => $('#simGo') && $('#simGo').click(), 50); return; }
+  if (k === 'task') { const [title, owner, link] = v.split('|'); const L = GC.live(ST, H); const due = tw(Math.min(GC.WEEKS, L.cw + 1)); if (confirm(`Create task?\n\n“${title}”\nOwner: ${owner}\nDue: ${due}\nLinked: ${link}`)) { const res = addTask({ title, owner, due, link }); if (res.error) alert(res.error); } }
 }
-
-// ---------------- bindings ----------------
 function bind(L) {
+  document.querySelectorAll('[data-act]').forEach(b => b.onclick = () => runAct(b.dataset.act));
   document.querySelectorAll('[data-exp]').forEach(i => i.onchange = () => { const p = i.dataset.exp.split('.'); let o = ST.exp; for (const k of p.slice(0, -1)) o = o[k]; const old = o[p.at(-1)]; const v = i.value === '' ? null : +i.value; if (v != null && (isNaN(v) || v < 0)) { alert('Enter a non-negative number'); return render(); } o[p.at(-1)] = v; save(`USER experiment ${i.dataset.exp}: ${old ?? '–'} → ${v ?? '–'}`); });
   const gN = $('#gNps'); if (gN) { gN.onchange = () => { ST.guard.nps = gN.value === '' ? null : +gN.value; save('USER set NPS to ' + (gN.value || 'none')); }; $('#gCmp').onchange = e => { ST.guard.complaintsPct = e.target.value === '' ? null : +e.target.value; save('USER set deposit complaints % to ' + (e.target.value || 'none')); }; }
-  const nw = $('#nextWeek'); if (nw) nw.onclick = () => { const w = maxWeek(); if (w >= GC.WEEKS) return alert('All 10 weeks already logged.'); ST.campaigns.forEach(c => { while (c.weeks.length < w + 1) c.weeks.push({ w: c.weeks.length + 1, spend: 0, leads: 0, regs: 0 }); }); ST.currentWeek = w + 1; save(`USER logged new week ${tw(w + 1)} (enter its spend and registrations)`); };
-    document.querySelectorAll('[data-c]').forEach(i => i.onchange = () => {
+  const nw = $('#nextWeek'); if (nw) nw.onclick = () => { const w = maxWeek(); if (w >= GC.WEEKS) return alert('All 10 weeks already logged.'); ST.campaigns.forEach(c => { while (c.weeks.length < w + 1) c.weeks.push({ w: c.weeks.length + 1, spend: 0, leads: 0, regs: 0 }); }); ST.currentWeek = w + 1; save(`USER logged new week ${tw(w + 1)}: enter its spend and registrations`); };
+  document.querySelectorAll('[data-c]').forEach(i => i.onchange = () => {
     const c = ST.campaigns[+i.dataset.c], f = i.dataset.f, v = ['owner', 'status'].includes(f) ? i.value : +i.value;
     if (typeof v === 'number' && (isNaN(v) || v < 0 || (f === 'showRate' && v > 1))) { alert('Invalid value'); return render(); }
     if (i.dataset.w != null) { const w = +i.dataset.w; c.weeks[w] = c.weeks[w] || { w: w + 1, spend: 0, leads: 0, regs: 0 }; const old = c.weeks[w][f]; c.weeks[w][f] = v; if (f === 'regs') c.weeks[w].leads = Math.max(c.weeks[w].leads, Math.round(v / 0.8)); c.tag = 'USER'; save(`USER ${c.name} ${tw(w + 1)} ${f}: ${old} → ${v}`); }
@@ -185,20 +235,32 @@ function bind(L) {
   document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { const t = ST.tasks.splice(+b.dataset.del, 1)[0]; save(`Deleted task ${t.id} “${t.title}”`); });
   const ntAdd = $('#ntAdd'); if (ntAdd) ntAdd.onclick = () => { const r = addTask({ title: $('#ntTitle').value, owner: $('#ntOwner').value, due: $('#ntDue').value, link: $('#ntLink').value }); if (r.error) alert(r.error); };
   const ncAdd = $('#ncAdd'); if (ncAdd) ncAdd.onclick = () => { const n = $('#ncName').value.trim(), b = +$('#ncBudget').value; if (!n || !(b > 0)) return alert('Name and a positive budget are required');
-    ST.campaigns.push({ id: 'K' + (ST.campaigns.length + 1), channel: n.toLowerCase().replace(/\W+/g, '_'), name: n, owner: $('#ncOwner').value || 'Unassigned', budget: b, status: 'active', showRate: 0.75, planCostPerReg: 100, weeks: [], tag: 'USER' }); save(`USER added campaign ${n} (${rs(b)})`); };
+    ST.campaigns.push({ id: 'K' + (ST.campaigns.length + 1), startWeek: ST.currentWeek, overlap: 1, channel: n.toLowerCase().replace(/\W+/g, '_'), name: n, owner: $('#ncOwner').value || 'Unassigned', budget: b, status: 'active', showRate: 0.75, planCostPerReg: 100, weeks: Array.from({ length: maxWeek() }, (_, i) => ({ w: i + 1, spend: 0, leads: 0, regs: 0 })), tag: 'USER' }); save(`USER added campaign ${n} (${rs(b)})`); };
   const sg = $('#simGo'); if (sg) sg.onclick = () => { const r = GC.simulateRealloc(ST, H, $('#simFrom').value, $('#simTo').value, +$('#simAmt').value);
-    $('#simOut').innerHTML = r.error ? esc(r.error) : `Lose <b>${r.visitorsLost}</b> visitors from ${esc(r.from)} (at ${rs(r.fromCacVisitor)}), gain <b>${r.visitorsGained}</b> in ${esc(r.to)} (marginal ${rs(r.toMarginalCacVisitor)}) → net <b>${r.netVisitors > 0 ? '+' : ''}${r.netVisitors}</b>; projection ${fmt(r.newProjected)}.<br><span class="muted">${esc(r.type)}. ${esc(r.assumption)}.</span>`; };
+    $('#simOut').innerHTML = r.error ? `<div class="pill red">${esc(r.error)}</div>` : `<div class="grid g3" style="gap:8px">${mini('Lose', '−' + r.visitorsLost, esc(r.from), false)}${mini('Gain', '+' + r.visitorsGained, esc(r.to), true)}${mini('Net', (r.netVisitors > 0 ? '+' : '') + r.netVisitors, 'projected ' + fmt(r.newProjected), r.netVisitors > 0)}</div>${r.warning ? `<div class="note dn">${esc(r.warning)}</div>` : ''}<div class="note">${esc(r.formula)} · ${esc(r.assumption)}</div>${r.netVisitors > 0 && !r.warning ? `<button class="chip-btn" style="margin-top:8px" data-act="task:Move ${rs(r.amount)} from ${esc(r.from)} to ${esc(r.to)} (net +${r.netVisitors})|${esc(L.rows.find(x => x.name === r.from).owner)}|Bet 1">Create task for this move</button>` : ''}`;
+    $('#simOut').querySelectorAll('[data-act]').forEach(b => b.onclick = () => runAct(b.dataset.act)); };
   chartsFor(L);
 }
 function chartsFor(L) {
+  Chart.defaults.font.family = 'Inter'; Chart.defaults.font.size = 11; Chart.defaults.color = '#64748b';
   const mk = (id, cfg) => { const el = document.getElementById(id); if (el) charts.push(new Chart(el, cfg)); };
-  const weeks = Array.from({ length: GC.WEEKS }, (_, i) => tw(i + 1));
-  const cum = []; let s = 0; for (let w = 1; w <= GC.WEEKS; w++) { if (w <= L.cw) { s += ST.campaigns.reduce((a, c) => a + ((c.weeks[w - 1] || {}).regs || 0), 0); cum.push(s); } else cum.push(null); }
-  mk('cPace', { type: 'line', data: { labels: weeks, datasets: [{ label: 'Actual (SIM)', data: cum, borderColor: '#1f4fff', tension: .2 }, { label: 'Plan (sum of campaign plans × 2025 curve)', data: weeks.map((_, i) => Math.round(GC.planToDate(ST, H, i + 1))), borderColor: '#9ca3af', borderDash: [5, 4] }, { label: '2025 actual (S)', data: H.curve.map(c => Math.round(2800 * c)), borderColor: '#d1d5db' }] }, options: { plugins: { legend: { labels: { boxWidth: 10 } } } } });
-  if (BASE.hourly) { const hrs = [10, 11, 12, 13, 14, 15, 16, 17]; mk('cHour', { type: 'bar', data: { labels: hrs.map(h => h + ':00'), datasets: [{ label: 'Day 1 (12 Apr)', data: hrs.map(h => BASE.hourly['12'][h] || 0), backgroundColor: '#1f4fff' }, { label: 'Day 2 (13 Apr)', data: hrs.map(h => BASE.hourly['13'][h] || 0), backgroundColor: '#93c5fd' }, { type: 'line', label: 'Gate capacity/hour (A)', data: hrs.map(() => 313), borderColor: '#dc2626', borderDash: [5, 4], pointRadius: 0 }] }, options: { plugins: { legend: { labels: { boxWidth: 10 } } } } }); }
-  const r = L.rows.filter(x => x.recentCacVisitor);
-  mk('cCac', { type: 'bar', data: { labels: r.map(x => x.name.replace(' (new)', '')), datasets: [{ label: 'Marginal CAC (2 wk)', data: r.map(x => Math.round(x.recentCacVisitor)), backgroundColor: r.map(x => x.recentCacVisitor > 200 ? '#dc2626' : x.recentCacVisitor > 165 ? '#d97706' : '#1f4fff') }, { label: 'Plan CAC', data: r.map(x => Math.round(x.planCacVisitor)), backgroundColor: '#d1d5db' }] }, options: { indexAxis: 'y', plugins: { legend: { labels: { boxWidth: 10 } } } } });
-  mk('cWow', { type: 'line', data: { labels: weeks.slice(0, L.cw), datasets: L.rows.map((x, i) => ({ label: x.name, data: x.weeks.filter(w => w.w <= L.cw).map(w => w.regs), borderColor: ['#1f4fff', '#dc2626', '#f59e0b', '#16a34a', '#7c3aed', '#0891b2', '#db2777', '#65a30d', '#6b7280'][i % 9] })) }, options: { plugins: { legend: { labels: { boxWidth: 10 } } } } });
+  const spark = (id, data, color = '#2348ff', plan) => mk(id, { type: 'line', data: { labels: data.map((_, i) => i), datasets: [{ data, borderColor: color, borderWidth: 2, pointRadius: 0, tension: .3, fill: { target: 'origin', above: color + '14' } }, ...(plan ? [{ data: plan, borderColor: '#94a3b8', borderDash: [3, 3], borderWidth: 1.5, pointRadius: 0 }] : [])] }, options: { plugins: { legend: { display: false }, tooltip: { enabled: false } }, scales: { x: { display: false }, y: { display: false } }, maintainAspectRatio: false } });
+  const W = Array.from({ length: L.cw }, (_, i) => i + 1);
+  const cum = W.map(w => ST.campaigns.reduce((a, c) => a + c.weeks.filter(x => x.w <= w).reduce((t, x) => t + x.regs, 0), 0));
+  spark('spReg', cum, '#2348ff', W.map(w => Math.round(GC.planToDate(ST, H, w))));
+  spark('spSpend', W.map(w => ST.campaigns.reduce((a, c) => a + c.weeks.filter(x => x.w <= w).reduce((t, x) => t + x.spend, 0), 0)), '#7c3aed');
+  spark('spCac', W.map(w => { const s = ST.campaigns.reduce((a, c) => a + ((c.weeks[w - 1] || {}).spend || 0), 0), v = L.rows.reduce((a, r) => a + ((r.weeks[w - 1] || {}).regs || 0) * r.show, 0); return v ? Math.round(s / v) : null; }), '#d97706');
+  for (const r of L.rows) mk('tr_' + r.id, { type: 'line', data: { labels: W, datasets: [{ data: r.weeks.filter(w => w.w <= L.cw).map(w => w.regs), borderColor: '#2348ff', borderWidth: 1.5, pointRadius: 0, tension: .3 }] }, options: { responsive: false, plugins: { legend: { display: false }, tooltip: { enabled: false } }, scales: { x: { display: false }, y: { display: false } } } });
+  const rr = L.rows.filter(x => x.recentCacVisitor);
+  mk('cCac', { type: 'bar', data: { labels: rr.map(x => x.name.replace(' (new)', '')), datasets: [{ label: 'Marginal CAC', data: rr.map(x => Math.round(x.recentCacVisitor)), backgroundColor: rr.map(x => ({ green: '#12a150', amber: '#f59e0b', red: '#dc2626' })[gateOf(x.recentCacVisitor)]), borderRadius: 4 }, { label: 'Plan', data: rr.map(x => Math.round(x.planCacVisitor)), backgroundColor: '#e2e8f0', borderRadius: 4 }] }, options: { indexAxis: 'y', plugins: { legend: { position: 'bottom', labels: { boxWidth: 10 } } }, scales: { x: { grid: { color: '#f1f5f9' } }, y: { grid: { display: false } } } } });
+  const D = GC.decompose(ST, H);
+  mk('cGap', { type: 'bar', data: { labels: D.byChannel.map(x => x.channel.replace(' (new)', '')), datasets: [{ label: 'Volume', data: D.byChannel.map(x => x.volumeEffect), backgroundColor: '#94a3b8', borderRadius: 3 }, { label: 'Efficiency', data: D.byChannel.map(x => x.efficiencyEffect), backgroundColor: '#2348ff', borderRadius: 3 }] }, options: { indexAxis: 'y', plugins: { legend: { position: 'bottom', labels: { boxWidth: 10 } } }, scales: { x: { stacked: true, grid: { color: '#f1f5f9' } }, y: { stacked: true, grid: { display: false } } } } });
+  const pal = ['#2348ff', '#dc2626', '#f59e0b', '#12a150', '#7c3aed', '#0891b2', '#db2777', '#65a30d', '#64748b'];
+  mk('cWow', { type: 'line', data: { labels: W.map(tw), datasets: L.rows.map((x, i) => ({ label: x.name, data: x.weeks.filter(w => w.w <= L.cw).map(w => w.regs), borderColor: pal[i % 9], backgroundColor: pal[i % 9], borderWidth: 2, pointRadius: 2, tension: .3 })) }, options: { maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { boxWidth: 8 } } }, scales: { x: { grid: { display: false } }, y: { grid: { color: '#f1f5f9' } } } } });
+  mk('cEv', { type: 'bar', data: { labels: ST.bets.map(b => '#' + b.id), datasets: [{ data: ST.bets.map(b => Math.round(b.lift * b.conf)), backgroundColor: ST.bets.map(b => ({ green: '#12a150', amber: '#f59e0b', red: '#dc2626' })[GC.betStatus(b, L, ST).status] || '#cbd5e1'), borderRadius: 4 }] }, options: { plugins: { legend: { display: false } }, scales: { x: { grid: { display: false } }, y: { grid: { color: '#f1f5f9' } } } } });
+  const ch = Object.values(H.channels).sort((a, b) => a.cacVisitor - b.cacVisitor);
+  mk('cHist', { type: 'bar', data: { labels: ch.map(c => c.name), datasets: [{ label: 'Cost per visitor ₹', data: ch.map(c => Math.round(c.cacVisitor)), backgroundColor: ch.map(c => c.cacVisitor > 200 ? '#dc2626' : '#2348ff'), borderRadius: 4, yAxisID: 'y' }, { type: 'line', label: 'Show rate %', data: ch.map(c => Math.round(c.showRate * 100)), borderColor: '#12a150', backgroundColor: '#12a150', yAxisID: 'y1', pointRadius: 4 }] }, options: { plugins: { legend: { position: 'bottom', labels: { boxWidth: 10 } } }, scales: { x: { grid: { display: false } }, y: { grid: { color: '#f1f5f9' } }, y1: { position: 'right', min: 0, max: 100, grid: { display: false } } } } });
+  if (BASE.hourly) { const hrs = [10, 11, 12, 13, 14, 15, 16, 17]; mk('cHour', { type: 'bar', data: { labels: hrs.map(h => h + ':00'), datasets: [{ label: 'Day 1', data: hrs.map(h => BASE.hourly['12'][h] || 0), backgroundColor: '#2348ff', borderRadius: 3 }, { label: 'Day 2', data: hrs.map(h => BASE.hourly['13'][h] || 0), backgroundColor: '#a5b4fc', borderRadius: 3 }, { type: 'line', label: 'Gate capacity/hour (A)', data: hrs.map(() => 313), borderColor: '#dc2626', borderDash: [5, 4], pointRadius: 0 }] }, options: { plugins: { legend: { position: 'bottom', labels: { boxWidth: 10 } } }, scales: { x: { grid: { display: false } }, y: { grid: { color: '#f1f5f9' } } } } }); }
 }
 
 const knownOwners = () => [...new Set([...ST.campaigns.map(c => c.owner), ...ST.bets.map(b => b.owner), ...ST.tasks.map(t => t.owner)])];
