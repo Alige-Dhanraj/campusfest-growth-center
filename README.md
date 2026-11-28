@@ -74,8 +74,8 @@ Nurture emails showed no effect: a 69.0% show rate with nurture (n = 700) agains
 | Reactivation | 2,050 × 50% still eligible × 15% incremental return = **+154** | A |
 | League pilot | (120 players × 95% + 120 fans × 60%) × 0.7 overlap haircut = **+130** | A |
 | Bring-a-friend day-2 pass | 725 two-day visitors × 20% invite × 70% turn up × 0.75 overlap haircut = **+76** | S base, A rates |
-| Funnel | ~1.1M impressions × 0.39% = 4,290 leads × 80% = 3,430 registrations (2,961 channel + ~469 other) × 79.9% = 2,739, plus 125 walk-ins = **2,864** | |
-| Venue cap | 2,500 seats/day ÷ (51.5% of visits on the peak day × 1.354 visit-days per attendee) = 3,585.2, rounded to **3,584** | S ratios |
+| Funnel | ~1.1M impressions × 0.39% = 4,290 leads × 80% = 3,430 registrations (2,961 channel + ~469 other) × 79.85% blended show rate (shown as 79.9%) = 2,739, plus 125 walk-ins = **2,864** | |
+| Venue cap | 2,500 seats/day ÷ (51.5% of visits on the peak day × 1.354 visit-days per attendee) = **3,584** using the unrounded 2025 ratios (1,430 ÷ 2,775 = 51.53% and 2,775 ÷ 2,050 = 1.3537 → 3,583.8); with the rounded ratios it reads 3,585 | S ratios |
 | Stretch | 2,864 + 1,000 lever upside (70% paid cut, 40-team league, 25% reactivation) = 3,864, capped at **3,584** | A |
 | Safe case | weaker lifts and new-channel CAC 2.5× = **2,494** | A |
 | CAC | ₹2.74L ÷ 2,050 = **₹134** (2025) → ₹3L ÷ 2,864 = **₹105** (plan) | |
@@ -100,7 +100,7 @@ Nurture emails showed no effect: a 69.0% show rate with nurture (n = 700) agains
 |---|---|---|---|
 | 1 Move money | marginal CAC per verified visitor ≤ ₹165, per channel | ₹166–200 | > ₹200 |
 | 2 Show-up | significant lift of +5 pts or more | positive but not yet significant | significant negative, or completion drop over 25% |
-| 3 Reactivation | lift of 15+ pts against the holdout | 8–15 pts | under 8 pts |
+| 3 Reactivation | lift of 15+ pts against the holdout (final metric: return rate; the 2026 simulation tracks the early proxy, registration rate, on the same bands) | 8–15 pts | under 8 pts |
 | 4 League | 10+ teams | 6–9 teams | under 6 teams, or fan turn-up under 40% |
 | 5 Friend pass | 0.2+ invites per two-day attendee | 0.1–0.2 | under 0.1 |
 
@@ -114,7 +114,7 @@ Nurture emails showed no effect: a 69.0% show rate with nurture (n = 700) agains
   - Seasonal: per campaign, registrations to date ÷ the share of 2025 registrations normally in by that week (S), rescaled for campaigns that start later.
   - Attendees = registrations × assumed show rate (2025 channel rate, S, plus 3 pts deposit uplift, A) + 125 walk-ins, capped at 3,584.
 - **Pacing.** Plan-to-date = for each campaign, (budget ÷ plan cost per registration) × the 2025 cumulative registration share at that week (S), rescaled for campaigns that start later. One function drives the headline pacing, the alerts, the chart and the gap breakdown. The app raises an alert when registrations are more than 10% behind plan for 2 consecutive weeks, as committed in the deck.
-- **Registration bridge.** The campaign plans add up to 2,964 channel registrations, plus 240 from the league and 181 from reactivation = 3,385. Adding about 45 from the friend pass, which starts at T-2, gives the deck's 3,430. The waterfall lifts are net incremental *attendees*, not registrations. For example, the league's 240 registrations × 77.5% show = 186 gross visitors, × 0.7 overlap = 130 incremental, and projections apply that 0.7 haircut.
+- **Registration bridge.** The campaign plans add up to 2,964 channel registrations (the deck's 2,961 is the same model before per-campaign rounding), plus 240 from the league and 181 from reactivation = 3,385. Adding about 45 from the friend pass, which starts at T-2, gives the deck's 3,430. The waterfall lifts are net incremental *attendees*, not registrations. For example, the league's 240 registrations × 77.5% show = 186 gross visitors, × 0.7 overlap = 130 incremental, and projections apply that 0.7 haircut.
 - **Experiments drive the gates; nothing is hard-coded.**
   - Deposit A/B: arm counts feed the 72-hour reconfirmation lift, a two-proportion z-test at 95% confidence, and the drop in sign-up completion. Until the test is significant, projections use the plan's +3-point uplift, labelled A.
   - Reactivation: registration rate in the messaged group against the 20% holdout, with a z-test.
@@ -156,7 +156,7 @@ Nurture emails showed no effect: a 69.0% show rate with nurture (n = 700) agains
 3. Deploy. To run locally, use `npx vercel dev`; a plain static server works for everything except the copilot.
 
 ## 8. Testing (changed data, calculations, cannot-answer)
-Verified on production (28 Nov 2026): adding 100 referral registrations to the latest week and saving moved the gap from −90 to +10 and the projection from 2,587 to 2,738; the change survived a page reload, and the copilot's next answer used the new numbers. Unfamiliar questions tested: "+20% referral spend at current cost per registration" (≈60 extra regs, computed with the calculator tool), "2025 college-partner registrants who attended both days" (146, from the 2025 records), "which owner has the most overdue tasks", and "weather on fest day" (correctly: the data can't answer).
+Verified on production (28 Nov 2026): adding 100 referral registrations to the latest week and saving moved the gap from −90 to +10 and the projection from 2,587 to 2,738 (the 2025-seasonality forecast scales the whole remaining curve by the new registrations-to-date, so +100 now also lifts expected future weeks; the linear method moves less); the change survived a page reload, and the copilot's next answer used the new numbers. Unfamiliar questions tested: "+20% referral spend at current cost per registration" (≈60 extra regs, computed with the calculator tool), "2025 college-partner registrants who attended both days" (146, from the 2025 records), "which owner has the most overdue tasks", and "weather on fest day" (correctly: the data can't answer).
 
 - **2025 figures.** The headline numbers (2,050 visitors, 2,800 registrations, ₹2.74L spend, 725 two-day visitors, channel CAC) were recomputed in pandas and match the app.
 - **Changed data.** Edit any weekly registrations or spend in **4 · Execute** and the funnel, pacing, gates, forecasts and copilot answers all change, because the copilot re-reads the live state through tools.
@@ -165,6 +165,8 @@ Verified on production (28 Nov 2026): adding 100 referral registrations to the l
   - "What if we move ₹5K instead?" is a follow-up that reuses the earlier channels.
   - "What's the gender split?" gets "the data can't answer this".
   - "Create a task for the referrals owner" produces a Confirm card with the real owner.
+
+**Metric definitions used in the dashboard:** *cost per expected visitor* = spend to date ÷ (registrations to date × expected show rate); *gross marginal CAC* = spend ÷ visitors gained in the receiving channel (₹162 in the plan); *net cost per extra visitor* = spend moved ÷ (visitors gained − visitors lost) (₹319 in the plan). Gates use the gross, per-channel figure.
 
 ## 9. Known limitations
 - **2026 data is simulated.** Attendee numbers are projections; real attendance can only be observed on event days.
