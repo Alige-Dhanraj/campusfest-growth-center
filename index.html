@@ -15,6 +15,8 @@
     <div class="logo"><span class="mark">CF</span><div><b>CampusFest 2026</b><small>Growth Center</small></div></div>
     <nav id="nav">
       <button data-t="home" class="on"><i>◎</i>Command center</button>
+      <button data-t="brief"><i>✉</i>Monday briefing</button>
+      <button data-t="gap"><i>≋</i>Explain the gap</button>
       <button data-t="channels"><i>▤</i>Channels</button>
       <button data-t="bets"><i>⚑</i>Experiments &amp; bets</button>
       <button data-t="execute"><i>☑</i>Execution</button>
@@ -31,8 +33,8 @@
     <header id="top">
       <div><h1 id="title">Command center</h1><div id="subtitle" class="muted sm"></div></div>
       <div class="top-r">
-        <span class="badge sim" title="The fest has not happened: 2026 campaign data is a simulated scenario. 2025 data is the provided dataset.">2026 data: simulated scenario</span>
-        <label class="asof">Data as of <select id="weekSel"></select></label>
+        <span class="badge sim nowrap" title="The fest has not happened: 2026 campaign data is a simulated scenario. 2025 data is the provided dataset.">2026 data: simulated scenario</span>
+        <label class="asof nowrap">As of <select id="weekSel"></select></label>
         <div class="menu"><button class="ghost" id="menuBtn">⋯</button>
           <div class="menu-pop" id="menuPop"><button id="exportBtn">Export data (JSON)</button><label>Import data<input id="importInp" type="file" accept=".json" hidden></label><button id="resetBtn" class="danger">Reset to original data</button></div></div>
         <button id="aiBtn" class="primary">✦ AI copilot</button>
