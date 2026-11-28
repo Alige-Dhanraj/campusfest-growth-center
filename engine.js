@@ -51,7 +51,7 @@
   // ---------- 2026 plan + seeded live data (A, editable) ----------
   function seed2026(H) {
     const plan = { ambassadors: 62000, paid_social: 37000, creators: 24000, college_partners: 67000, referrals: 55000, organic: 14000, community: 26000, league: 10000, reactivation: 5000 };
-    const owners = { ambassadors: 'Meera Iyer', paid_social: 'Arjun Verma', creators: 'Nisha Rao', college_partners: 'Meera Iyer', referrals: 'Dev Malhotra', organic: 'Arjun Verma', community: 'Nisha Rao', league: 'Events lead', reactivation: 'CRM lead' };
+    const owners = { ambassadors: 'Meera Iyer', paid_social: 'Arjun Verma', creators: 'Nisha Rao', college_partners: 'Meera Iyer', referrals: 'Dev Malhotra', organic: 'Arjun Verma', community: 'Nisha Rao', league: 'Kabir Shah', reactivation: 'Ananya Das' };
     // per-week performance multipliers on cost per registration (A: simulated live scenario)
     const drift = { referrals: [1, 1, 1, 1.35, 1.6, 1.75], paid_social: [1.1, 1.15, 1.2, 1.25, 1.3, 1.3], college_partners: [1, .95, .95, .9, .9, .9] };
     let s = 7;
@@ -73,26 +73,26 @@
       return { id: 'K' + (i + 1), startWeek: startW, overlap: c === 'league' ? 0.7 : 1, channel: c, name: CH_LABEL[c], owner: owners[c], budget: plan[c], status: 'active', showRate: +show.toFixed(3), planCostPerReg: +cpr.toFixed(1), weeks, tag: h ? 'S rates, A plan' : 'A' };
     });
     const bets = [
-      { id: 1, name: 'Move money to cheaper channels', lift: 320, conf: .8, cost: 102000, owner: 'Channel lead', start: 'T-10', signal: 'auto: worst marginal CAC per verified visitor among proven channels, last 2 weeks (per-channel gate)', metric: null, green: 'value <= 165', amber: 'value <= 200', unit: 'Rs per visitor', red: '> Rs 200: move next Rs 10K to next-cheapest channel', amberAct: 'refresh incentives', greenAct: 'scale' },
-      { id: 2, name: 'Make sign-ups turn up (Rs 49 deposit, waitlist release)', lift: 134, conf: .6, cost: 0, owner: 'CRM lead', start: 'T-4', signal: 'show-rate lift, deposit vs no-deposit arm (pts)', metric: 3.1, green: 'value >= 5', amber: 'value > 0', unit: 'pts', red: 'no lift or sign-up completion drop >25%: remove deposit', amberAct: 'extend test or lower deposit', greenAct: 'scale to all channels' },
-      { id: 3, name: "Bring back last year's visitors", lift: 154, conf: .5, cost: 5000, owner: 'CRM lead', start: 'T-6', signal: 'return-rate lift vs 20% holdout (pts)', metric: 11, green: 'value >= 15', amber: 'value >= 8', unit: 'pts', red: '< 8 pts: stop, free CRM time', amberAct: 'change message and offer', greenAct: 'extend to 2024 list' },
-      { id: 4, name: 'College league pilot, 10 teams', lift: 130, conf: .4, cost: 10000, owner: 'Events lead', start: 'T-10', signal: 'teams signed by T-6', metric: 12, green: 'value >= 10', amber: 'value >= 6', unit: 'teams', red: '< 6 teams or fan turn-up < 40%: Rs 10K back to referrals', amberAct: 'club bounties', greenAct: 'scale to 40 teams' },
-      { id: 5, name: 'Bring-a-friend day-2 pass', lift: 76, conf: .5, cost: 0, owner: 'Ops lead', start: 'T-2', signal: 'invites per two-day attendee at T-2', metric: null, green: 'value >= 0.2', amber: 'value >= 0.1', unit: 'invites', red: '< 0.1: stop', amberAct: 'add a perk', greenAct: 'keep' },
+      { id: 1, name: 'Move money to cheaper channels', lift: 320, conf: .8, cost: 102000, owner: 'Meera Iyer', start: 'T-10', signal: 'auto: worst marginal CAC per verified visitor among proven channels, last 2 weeks (per-channel gate)', metric: null, green: 'value <= 165', amber: 'value <= 200', unit: 'Rs per visitor', red: '> Rs 200: move next Rs 10K to next-cheapest channel', amberAct: 'refresh incentives', greenAct: 'scale' },
+      { id: 2, name: 'Make sign-ups turn up (Rs 49 deposit, waitlist release)', lift: 134, conf: .6, cost: 0, owner: 'Ananya Das', start: 'T-4', signal: 'show-rate lift, deposit vs no-deposit arm (pts)', metric: 3.1, green: 'value >= 5', amber: 'value > 0', unit: 'pts', red: 'no lift or sign-up completion drop >25%: remove deposit', amberAct: 'extend test or lower deposit', greenAct: 'scale to all channels' },
+      { id: 3, name: "Bring back last year's visitors", lift: 154, conf: .5, cost: 5000, owner: 'Ananya Das', start: 'T-6', signal: 'return-rate lift vs 20% holdout (pts)', metric: 11, green: 'value >= 15', amber: 'value >= 8', unit: 'pts', red: '< 8 pts: stop, free CRM time', amberAct: 'change message and offer', greenAct: 'extend to 2024 list' },
+      { id: 4, name: 'College league pilot, 10 teams', lift: 130, conf: .4, cost: 10000, owner: 'Kabir Shah', start: 'T-10', signal: 'teams signed by T-6', metric: 12, green: 'value >= 10', amber: 'value >= 6', unit: 'teams', red: '< 6 teams or fan turn-up < 40%: Rs 10K back to referrals', amberAct: 'club bounties', greenAct: 'scale to 40 teams' },
+      { id: 5, name: 'Bring-a-friend day-2 pass', lift: 76, conf: .5, cost: 0, owner: 'Rohan Pillai', start: 'T-2', signal: 'invites per two-day attendee at T-2', metric: null, green: 'value >= 0.2', amber: 'value >= 0.1', unit: 'invites', red: '< 0.1: stop', amberAct: 'add a perk', greenAct: 'keep' },
     ];
     const tasks = [
-      { id: 'T1', title: 'Sign 10 league teams', owner: 'Events lead', due: 'T-6', status: 'done', link: 'Bet 4' },
-      { id: 'T2', title: 'Launch Rs 49 deposit A/B (50/50)', owner: 'CRM lead', due: 'T-4', status: 'todo', link: 'Bet 2' },
-      { id: 'T3', title: 'Send reactivation message to 2025 visitors (80% arm)', owner: 'CRM lead', due: 'T-6', status: 'done', link: 'Bet 3' },
-      { id: 'T4', title: 'Weekly channel CAC review', owner: 'Channel lead', due: 'T-5', status: 'todo', link: 'Bet 1' },
+      { id: 'T1', title: 'Sign 10 league teams', owner: 'Kabir Shah', due: 'T-6', status: 'done', link: 'Bet 4' },
+      { id: 'T2', title: 'Launch Rs 49 deposit A/B (50/50)', owner: 'Ananya Das', due: 'T-4', status: 'todo', link: 'Bet 2' },
+      { id: 'T3', title: 'Send reactivation message to 2025 visitors (80% arm)', owner: 'Ananya Das', due: 'T-6', status: 'done', link: 'Bet 3' },
+      { id: 'T4', title: 'Weekly channel CAC review', owner: 'Meera Iyer', due: 'T-5', status: 'todo', link: 'Bet 1' },
       { id: 'T6', title: 'Brief creators on cut: wind down creator spend', owner: 'Nisha Rao', due: 'T-7', status: 'in progress', link: 'Bet 1' },
-      { id: 'T5', title: 'Confirm day-2 capacity with venue', owner: 'Ops lead', due: 'T-3', status: 'todo', link: 'Bet 5' },
+      { id: 'T5', title: 'Confirm day-2 capacity with venue', owner: 'Rohan Pillai', due: 'T-3', status: 'todo', link: 'Bet 5' },
     ];
     const exp = {
       deposit: { started: null, treat: { n: null, reconfirmed: null, signupStarts: null, signupCompleted: null }, ctrl: { n: null, reconfirmed: null, signupStarts: null, signupCompleted: null }, note: 'Starts T-4 (deck). Early proxy = 72-hr reconfirmation rate; final = show rate on event days.' },
       reactivation: { messaged: { n: 1640, registered: 207 }, holdout: { n: 410, registered: 9 }, note: 'Started T-6: 2,050 past visitors split 80/20. Early signal = registration rate, messaged vs holdout (SIM).' },
       league: { teamsSigned: 12, fansPerTeamPlanned: 12, fanRsvps: 101, note: 'Gate at T-6. Fan turn-up is unobservable before the event; early proxy = fan RSVP rate = RSVPs / (teams x 12) (SIM).' },
       friend: { invites: null, twoDayAttendeesBase: 725, friendRsvps: null, note: 'Starts T-2 (deck); runs only if day-2 capacity is spare.' } };
-    return { version: 4, currentWeek: 6, campaigns, bets, tasks, exp, depositUpliftPlan: 0.03, guard: { nps: null, complaintsPct: null }, log: [] };
+    return { version: 5, currentWeek: 6, campaigns, bets, tasks, exp, depositUpliftPlan: 0.03, guard: { nps: null, complaintsPct: null }, log: [] };
   }
 
   // share of a campaign's final registrations normally in by week cw, given its start week (S curve, rescaled)
@@ -124,7 +124,7 @@
       return { ...c, spend, regs, leads, show, projRegs, projSpend,
         costPerReg: regs ? spend / regs : null, cacVisitor: regs ? spend / (regs * show * (c.overlap ?? 1)) : null,
         recentCacVisitor: l2r ? l2s / (l2r * show * (c.overlap ?? 1)) : null,
-        planCacVisitor: c.planCostPerReg / (show * (c.overlap ?? 1)), // incremental-visitor CAC (league x0.7 overlap) budgetUsed: spend / c.budget,
+        planCacVisitor: c.planCostPerReg / (show * (c.overlap ?? 1)), budgetUsed: spend / c.budget, // incremental-visitor CAC (league x0.7 overlap)
         grossVisitors: projRegs * show, projVisitors: projRegs * show * (c.overlap ?? 1) };
     });
     const regs = sum(rows, 'regs'), spend = sum(rows, 'spend'), leads = sum(rows, 'leads');
@@ -251,7 +251,7 @@
     });
     const tot = k => out.reduce((a, x) => a + x[k], 0);
     return { formula: 'gap = volume effect [(spend - plan spend) / plan cost per reg: regs lost/gained by spending less/more than plan] + efficiency effect [actual regs - spend / plan cost per reg: regs lost/gained because each rupee bought fewer/more regs than plan]. The two sum exactly to the gap.', byChannel: out.sort((a, b) => a.gap - b.gap),
-      total: { planRegsToDate: tot('planRegsToDate'), actualRegs: tot('actualRegs'), gap: tot('gap'), volumeEffect: tot('volumeEffect'), efficiencyEffect: tot('efficiencyEffect') },
+      total: { planRegsToDate: Math.round(L.plan.planRegsToDate), actualRegs: L.regs, gap: L.regs - Math.round(L.plan.planRegsToDate), roundingNote: 'channel values are rounded individually and may differ from the total by ±1', volumeEffect: tot('volumeEffect'), efficiencyEffect: tot('efficiencyEffect') },
       stage: L.rows.filter(r => H.channels[r.channel] && r.leads).map(r => ({ channel: r.name, leadToReg2026: +(r.regs / r.leads).toFixed(3), leadToReg2025: +(H.channels[r.channel].regs / H.channels[r.channel].leads).toFixed(3) })),
       stageNote: 'Lead->registration conversion vs 2025 by channel (2026 SIM). Registration->attendance is unobservable before event days.',
       showRateNote: 'Show rate cannot be observed until event days; projections use 2025 channel show rates (S) + deposit uplift (A).' };

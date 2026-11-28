@@ -6,7 +6,7 @@ const fmt = n => n == null || isNaN(n) ? '–' : Math.round(n).toLocaleString('e
 const rs = n => n == null || isNaN(n) ? '–' : '₹' + fmt(n);
 const rsk = n => n == null || isNaN(n) ? '–' : '₹' + (Math.abs(n) >= 1e5 ? (n / 1e5).toFixed(2) + 'L' : Math.abs(n) >= 1000 ? (n / 1000).toFixed(1) + 'K' : fmt(n));
 const pct = (n, d = 0) => n == null || isNaN(n) ? '–' : (n * 100).toFixed(d) + '%';
-const sgn = n => (n > 0 ? '+' : '') + fmt(n);
+const sgn = n => { const r = Math.round(n); return r === 0 ? '0' : (r > 0 ? '+' : '') + fmt(r); };
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const tw = w => 'T-' + (GC.WEEKS + 1 - w);
 const dueW = d => +String(d).replace(/[^0-9]/g, '') || 0;
@@ -16,12 +16,13 @@ const gateOf = v => v == null ? 'grey' : v <= 165 ? 'green' : v <= 200 ? 'amber'
 const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); setTimeout(() => t.classList.remove('on'), 2200); };
 const TITLES = { home: ['Command center', 'Are we on track for 2,864 verified attendees, and what should we do this week?'], channels: ['Channels', 'Where registrations come from, what they cost, and why we are off plan'], bets: ['Experiments & bets', 'Five bets with gates agreed in advance: scale, change or stop'], execute: ['Execution', 'Tasks, owners and weekly campaign actuals. Edits update every number and the AI.'], plan: ['Plan & model', 'How the 2,864 target is built, and a budget scenario simulator'], history: ['2025 baseline', 'What actually happened last year, and what it changed in the 2026 plan'], gap: ['Explain the gap', 'Every registration and attendee of the shortfall, reconciled to the total'], brief: ['Monday growth briefing', 'One page: what changed, why, gate decisions, this week\'s 3 actions'] };
 
-function save(note) { if (note) ST.log.unshift({ at: new Date().toLocaleString(), note }); ST.log = ST.log.slice(0, 200); localStorage.setItem(KEY, JSON.stringify(ST)); render(); if (note) toast('Saved · ' + note.slice(0, 60)); }
+function save(note) { let before = null; try { before = LASTPROJ; } catch { } if (note) ST.log.unshift({ at: new Date().toLocaleString(), note }); ST.log = ST.log.slice(0, 200); localStorage.setItem(KEY, JSON.stringify(ST)); render(); const now = GC.forecasts(ST, H).seasonal.attendees; if (note) toast(before != null && before !== now ? `Saved · projection ${fmt(before)} → ${fmt(now)} (${sgn(now - before)}) · every view and the AI updated` : 'Saved · ' + note.slice(0, 70)); LASTPROJ = now; }
+let LASTPROJ = null;
 async function boot() {
   BASE = await (await fetch('data/campusfest2025.json')).json();
   H = GC.hist(BASE);
   try { ST = JSON.parse(localStorage.getItem(KEY)); } catch { ST = null; }
-  if (!ST || ST.version !== 4) ST = GC.seed2026(H);
+  if (!ST || ST.version !== 5) ST = GC.seed2026(H);
   $('#weekSel').onchange = e => { ST.currentWeek = +e.target.value; save('Data as-of week set to ' + tw(ST.currentWeek)); };
   document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dataset.t));
   $('#menuBtn').onclick = e => { e.stopPropagation(); $('#menuPop').classList.toggle('open'); };
@@ -30,7 +31,7 @@ async function boot() {
   $('#exportBtn').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(ST, null, 1)], { type: 'application/json' })); a.download = 'growth-center-state.json'; a.click(); };
   $('#importInp').onchange = async e => { try { const j = JSON.parse(await e.target.files[0].text()); if (!j.campaigns || !j.bets) throw 0; ST = j; save('Imported data file'); } catch { alert('Not a valid Growth Center export.'); } };
   $('#aiBtn').onclick = () => toggleAI(); $('#cpClose').onclick = () => toggleAI(false);
-  initChat(); render();
+  initChat(); render(); LASTPROJ = GC.forecasts(ST, H).seasonal.attendees;
 }
 function go(t) { TAB = t; document.querySelectorAll('#nav button').forEach(x => x.classList.toggle('on', x.dataset.t === t)); render(); $('#main').scrollTop = 0; }
 function toggleAI(open) { const c = $('#copilot'); const o = open ?? c.classList.contains('closed'); c.classList.toggle('closed', !o); setTimeout(() => charts.forEach(ch => ch.resize()), 220); }
@@ -55,6 +56,7 @@ const BEST = L => [...L.rows].filter(r => r.recentCacVisitor && !['paid_social',
 function decisionFor(r, d) {
   const g = gateOf(r.recentCacVisitor);
   if (['paid_social', 'creators'].includes(r.channel)) return ['Cut', 'red', `planned cut; ${rs(r.recentCacVisitor)}/visitor`];
+  if (r.channel === 'league') { const s = GC.betStatus(ST.bets[3], GC.live(ST, H), ST).status; return s === 'green' ? ['Scale', 'green', 'bet 4 gate green'] : s === 'red' ? ['Stop', 'red', 'bet 4 gate red'] : ['Hold', 'amber', 'bet 4 gate ' + s]; }
   if (g === 'red') return ['Cut', 'red', 'above ₹200 guardrail'];
   if (g === 'amber' || (d && d.efficiencyEffect < -15)) return ['Fix', 'amber', 'efficiency below plan'];
   if (d && d.volumeEffect < -10) return ['Spend up', 'amber', 'under-spending vs plan'];
@@ -94,8 +96,8 @@ function home(L) {
   <div class="card hero2">
     <div class="h-left">
       <div class="eyebrow">Outlook · ${tw(L.cw)} · ${GC.WEEKS - L.cw} weeks to the fest <span class="status ${sev}" style="margin-left:6px"><span class="dot ${sev}"></span>${sev === 'green' ? 'On track' : sev === 'amber' ? 'At risk' : 'Off track'}</span></div>
-      <div class="gapnum ${sev}">${hi >= plan ? '+' + fmt(hi - plan) : '−' + fmt(plan - hi)}</div>
-      <div class="gaplbl">attendees vs the 2,864 plan <span class="muted">(best-case projection ${fmt(hi)}; pace-only ${fmt(lo)})</span></div>
+      <div class="gapnum ${sev}">${hi >= plan ? '+' + fmt(hi - plan) : '−' + fmt(plan - hi)}<span class="gaprange"> to −${fmt(plan - lo)}</span></div>
+      <div class="gaplbl">attendees short of the 2,864 plan <span class="muted">· projected ${fmt(lo)}–${fmt(hi)} (pace-only to 2025-seasonality)</span></div>
       <div class="chg">${mv == null ? '' : `<span class="delta ${mv >= 0 ? 'up' : 'dn'}">${mv >= 0 ? '▲' : '▼'} ${sgn(mv)}</span> projection change since ${tw(L.cw - 1)}`}</div>
       <div class="why"><b>Why:</b> registrations ${fmt(-D.total.gap)} behind plan-to-date. ${neg.slice(0, 3).map(x => `${esc(x.channel)} ${sgn(x.gap)}`).join(', ')}${neg.length > 3 ? `, others ${sgn(neg.slice(3).reduce((a, x) => a + x.gap, 0))}` : ''}${pos.length ? `; offset by ${pos.map(x => `${esc(x.channel)} ${sgn(x.gap)}`).join(', ')}` : ''}.</div>
       <div class="acts" style="margin-top:12px"><button class="chip-btn solid" data-act="go:gap">Explain the gap →</button><button class="chip-btn" data-act="go:brief">Monday briefing</button><button class="chip-btn" data-act="ai:Why are we behind pace and what are the top 2 actions this week?">✦ Ask AI</button></div>
@@ -109,7 +111,7 @@ function home(L) {
     ${kpi('Bet gates', `<span style="color:var(--g)">${gc('green')}</span><span class="muted"> · </span><span style="color:var(--a)">${gc('amber')}</span><span class="muted"> · </span><span style="color:var(--r)">${gc('red')}</span>`, `green · amber · red · ${gc('no data')} not started`, gc('red') ? 'dn' : gc('amber') ? 'am' : 'up', null, '')}
   </div>
   <div class="grid g-7-5" style="margin-top:16px">
-    <div class="card"><div class="ch"><div><h3>Action queue</h3><div class="sub">Ranked by severity, then attendees recoverable · owner and due week pre-filled</div></div><span class="xs muted">${ins.length} open</span></div>
+    <div class="card"><div class="ch"><div><h3>Action queue</h3><div class="sub">Ranked by severity, then attendees recoverable · owner and due week pre-filled</div></div><span class="xs muted">${ins.length} items</span></div>
       <div class="inbox">${ins.map((x, i) => `<div class="ins"><div class="rank ${x.sev}">${i + 1}</div><div><div class="t">${esc(x.title)}</div><div class="w">${esc(x.why)}</div><div class="meta-row"><span class="imp">${x.impact ? (x.unit.includes('delay') ? fmt(x.impact) + ' ' + x.unit.replace('visitors/week of delay', 'attendees at risk/week') : '+' + fmt(x.impact) + ' ' + x.unit) : 'impact n/a'}</span><span>👤 ${esc(x.owner)}</span><span>⏱ ${esc(x.due)}</span><span class="acts">${x.acts.map(actBtn).join('')}</span></div></div></div>`).join('') || '<div class="muted">Nothing needs attention.</div>'}</div></div>
     <div class="card"><div class="ch"><div><h3>Funnel</h3><div class="sub">2026 to date · marker = plan-to-date</div></div></div>${funnel(L, F)}
       <div class="grid g2" style="margin-top:14px;gap:10px">${mini('Peak-day occupancy', pct(peak), peak < .95 ? 'below 95% alert' : 'above 95% alert', peak < .95)}${mini('Overdue tasks', overdue().length, overdue().length ? 'see action queue' : 'none', !overdue().length)}</div>
@@ -122,7 +124,7 @@ function scorecard(L, D) {
   const rows = [...L.rows].sort((a, b) => ((D.byChannel.find(x => x.channel === a.name) || {}).gap || 0) - ((D.byChannel.find(x => x.channel === b.name) || {}).gap || 0));
   return `<div class="card" style="padding:6px 8px"><table><thead><tr><th>Channel</th><th>Decision</th><th>Regs vs plan</th><th>Marginal CAC</th><th>vs plan</th><th>Budget used</th><th>Weekly regs</th></tr></thead><tbody>
   ${rows.map(r => { const d = D.byChannel.find(x => x.channel === r.name) || {}; const [dec, c, why] = decisionFor(r, d); const vs = r.recentCacVisitor && r.planCacVisitor ? r.recentCacVisitor / r.planCacVisitor - 1 : null;
-    return `<tr><td><b>${esc(r.name)}</b><div class="xs muted">${esc(r.owner)}</div></td><td style="text-align:left"><span class="pill ${c}">${dec}</span> <span class="xs muted">${why}</span></td><td>${fmt(r.regs)} <span class="delta ${d.gap >= 0 ? 'up' : 'dn'}">${sgn(d.gap)}</span></td><td><b>${rs(r.recentCacVisitor)}</b> <span class="dot ${gateOf(r.recentCacVisitor)}"></span></td><td class="delta ${vs > 0.05 ? 'dn' : 'up'}">${vs == null ? '–' : (vs > 0 ? '+' : '') + pct(vs)}</td><td><span class="mini"><b style="width:${Math.min(100, r.budgetUsed * 100)}%"></b></span> <span class="xs muted">${pct(r.budgetUsed)}</span></td><td><canvas id="tr_${r.id}" width="96" height="26" style="width:96px;height:26px"></canvas></td></tr>`; }).join('')}
+    return `<tr><td><b>${esc(r.name)}</b><div class="xs muted">${esc(r.owner)}</div></td><td style="text-align:left"><span class="pill ${c}">${dec}</span> <span class="xs muted">${why}</span></td><td>${fmt(r.regs)} <span class="delta ${d.gap >= 0 ? 'up' : 'dn'}">${sgn(d.gap)}</span></td><td><b>${rs(r.recentCacVisitor)}</b> <span class="dot ${gateOf(r.recentCacVisitor)}"></span></td><td class="delta ${vs > 0.05 ? 'dn' : 'up'}">${vs == null ? '–' : (Math.abs(vs) < 0.005 ? '0%' : (vs > 0 ? '+' : '') + pct(vs))}</td><td><span class="mini"><b style="width:${Math.min(100, r.budgetUsed * 100)}%"></b></span> <span class="xs muted">${pct(r.budgetUsed)}</span></td><td><canvas id="tr_${r.id}" width="96" height="26" style="width:96px;height:26px"></canvas></td></tr>`; }).join('')}
   </tbody></table></div>`;
 }
 const kpi = (l, v, d, cls, sp, tag) => `<div class="card kpi"><div class="l"><span>${l}</span>${tag ? `<span class="tag sim">${tag}</span>` : ''}</div><div class="v">${v}</div><div class="d ${cls}">${d}</div>${sp ? `<div style="height:38px;margin-top:8px"><canvas id="${sp}"></canvas></div>` : ''}</div>`;
@@ -135,16 +137,16 @@ function rangeBar(lo, hi, cap) {
     ${tick(2050, '#94a3b8')}${tick(2494, '#94a3b8')}${tick(2864, '#0f172a')}${tick(cap, '#12a150')}${lab(2050, '2025 · 2,050', '#94a3b8', 60, 'end')}${lab(2494, 'safe 2,494', '#94a3b8', 16, 'end')}${lab(2864, 'plan 2,864', '#0f172a', 60, 'start')}${lab(cap, 'cap 3,584', '#12a150', 16, 'middle')}</svg>`;
 }
 function funnel(L, F) {
-  const st = [['Leads', L.leads, GC.planToDate(ST, H, L.cw) / 0.8, null], ['Registrations', L.regs, L.plan.planRegsToDate, pct(L.regs / L.leads) + ' of leads · 2025 80%'], ['Attendees (proj.)', F.seasonal.attendees, 2864, pct(F.blendedShowRate) + ' expected show · 2025 68.8%']];
+  const st = [['Leads', L.leads, GC.planToDate(ST, H, L.cw) / 0.8, null], ['Registrations', L.regs, L.plan.planRegsToDate, pct(L.regs / L.leads) + ' of leads · 2025 80%'], ['Final attendees (projected)', F.seasonal.attendees, 2864, pct(F.blendedShowRate) + ' expected show · 2025 68.8% · projection, not to-date']];
   const max = Math.max(...st.map(s => Math.max(s[1], s[2])));
-  return `<div class="fun">${st.map(([n, a, p, c]) => `${c ? `<div class="fconv">↓ ${c}</div>` : ''}<div class="fstep"><div class="sm">${n}</div><div class="fbar"><div class="act" style="width:${a / max * 100}%"></div><div class="pl" style="left:${p / max * 100}%"></div><span>${fmt(a)}</span></div><div class="xs muted" style="text-align:right">plan ${fmt(p)}</div></div>`).join('')}</div>`;
+  return `<div class="fun">${st.map(([n, a, p, c]) => `${c ? `<div class="fconv">↓ ${c}</div>` : ''}<div class="fstep"><div class="sm">${n}</div><div class="fbar"><div class="act ${n.startsWith('Final') ? 'proj' : ''}" style="width:${a / max * 100}%"></div><div class="pl" style="left:${p / max * 100}%"></div><span>${fmt(a)}</span></div><div class="xs muted" style="text-align:right">plan ${fmt(p)}</div></div>`).join('')}</div>`;
 }
 
 function gap(L) {
   const D = GC.decompose(ST, H), F = GC.forecasts(ST, H);
   const items = [...D.byChannel].sort((a, b) => a.gap - b.gap);
   return `<div class="grid g-7-5">
-    <div class="card"><h3>Registration gap: ${fmt(D.total.planRegsToDate)} planned → ${fmt(D.total.actualRegs)} actual = ${sgn(D.total.gap)}</h3><div class="sub">Every channel's contribution, reconciled to the total · gap = volume + efficiency (sums exactly)</div><div style="height:${items.length * 34 + 40}px"><canvas id="gapBridge"></canvas></div></div>
+    <div class="card"><h3>Registration gap: ${fmt(D.total.planRegsToDate)} planned → ${fmt(D.total.actualRegs)} actual = ${sgn(D.total.gap)}</h3><div class="xs muted">${esc(D.total.roundingNote)}</div><div class="sub">Every channel's contribution, reconciled to the total · gap = volume + efficiency (sums exactly)</div><div style="height:${items.length * 34 + 40}px"><canvas id="gapBridge"></canvas></div></div>
     <div class="card"><h3>From registrations to the attendee gap</h3><div class="sub">How the registration shortfall becomes ${fmt(2864 - F.seasonal.attendees)} attendees</div>
       <table class="wrap"><tr><td>Registrations to date</td><td><b>${fmt(L.regs)}</b> <span class="tag sim">SIM</span></td></tr>
       <tr><td>÷ share normally in by ${tw(L.cw)} (2025 curve, per campaign)</td><td>→ <b>${fmt(F.seasonal.regs)}</b> final regs <span class="tag a">A</span></td></tr>
@@ -208,7 +210,7 @@ function bets(L) {
       <div class="stepper">${stages.map((x, i) => `<span class="${i <= sg ? 'on' : ''}">${x}</span>`).join('')}</div>
       <div class="next"><b>→ ${esc(s.action)}</b></div>
       <div class="conds">${conds(b, s).map(([t, ok]) => `<div><span class="${ok ? 'up' : 'dn'}">${ok ? '✓' : '✗'}</span> ${esc(t)}</div>`).join('') || '<div class="muted xs">No conditions yet</div>'}</div>
-      <div class="ev"><div>Lift<b>+${b.lift}</b></div><div>Confidence<b>${pct(b.conf)}</b></div><div>EV<b>${Math.round(b.lift * b.conf)}</b></div></div>
+      <div class="ev"><div>Lift<b>+${b.lift}</b></div><div title="Prior: probability the bet delivers ≥50% of its lift, set at planning time">Prior conf.<b>${pct(b.conf)}</b></div><div>EV<b>${Math.round(b.lift * b.conf)}</b></div></div>
       ${forms[b.id] ? `<details><summary>Update experiment data</summary>${forms[b.id]}<div class="xs muted" style="margin-top:6px">${esc((X[{ 2: 'deposit', 3: 'reactivation', 4: 'league', 5: 'friend' }[b.id]] || {}).note || '')}</div></details>` : '<div class="xs muted">Signal computed automatically from channel marginal CAC.</div>'}
       <div class="acts"><button class="chip-btn" data-act="ai:Explain bet ${b.id} (${esc(b.name)}): evidence, sample size, gate status and what we should do.">✦ Ask AI</button><button class="chip-btn" data-act="task:${esc(b.name)}: ${esc(s.action)}|${esc(b.owner)}|Bet ${b.id}">Create task</button></div></div>`; }).join('')}
     <div class="card"><h3>Portfolio: value vs cost</h3><div class="sub">Bubble = confidence · top-left = do first</div><div style="height:230px"><canvas id="cEv"></canvas></div>
@@ -218,7 +220,7 @@ function bets(L) {
 
 function execute(L) {
   const od = overdue().map(t => t.id), cols = ['todo', 'in progress', 'blocked', 'done'], cnt = s => ST.tasks.filter(t => t.status === s).length;
-  const impact = t => { const b = ST.bets.find(b => ('Bet ' + b.id) === t.link); return b ? `+${Math.round(b.lift * b.conf)} EV` : ''; };
+  const impact = t => { const b = ST.bets.find(b => ('Bet ' + b.id) === t.link); return b ? `protects Bet ${b.id}` : ''; };
   return `<div class="grid g4">${kpi('Open tasks', ST.tasks.length - cnt('done'), `${cnt('in progress')} in progress · ${cnt('blocked')} blocked`, 'am', null, '')}${kpi('Overdue', od.length, od.length ? 'cost of delay shown on card' : 'none', od.length ? 'dn' : 'up', null, '')}${kpi('Done', cnt('done'), 'of ' + ST.tasks.length + ' tasks', 'up', null, '')}${kpi('Campaign weeks logged', `${maxWeek()} / 10`, 'log the next week below', 'up', null, '')}</div>
   <div class="card" style="margin-top:16px"><div class="ch"><div><h3>Task board</h3><div class="sub">Linked to bets · EV shows what the task protects · overdue cards show cost of delay</div></div></div>
     <div class="kan">${cols.map(c => { const ts = ST.tasks.filter(t => t.status === c).sort((a, b) => od.includes(b.id) - od.includes(a.id)); return `<div class="col"><h4><span>${c.toUpperCase()}</span><span>${ts.length}</span></h4>${ts.map(t => { const i = ST.tasks.indexOf(t); const b = ST.bets.find(b => ('Bet ' + b.id) === t.link); return `<div class="tk ${od.includes(t.id) ? 'od' : ''}"><div class="tt">${esc(t.title)}</div><div class="tm"><span>👤 ${esc(t.owner)} · ⏱ ${t.due}</span><span class="imp">${impact(t)}</span></div>${od.includes(t.id) && b ? `<div class="xs dn" style="margin-top:4px">Overdue · ≈${Math.round(b.lift / GC.WEEKS)} attendees at risk per week (A)</div>` : ''}<div class="tm" style="margin-top:6px"><span class="xs">${esc(t.link || '')}</span><span><select data-t="${i}" data-f="status">${cols.map(s => `<option ${t.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select> <button class="ghost xs" data-del="${i}" title="Delete">✕</button></span></div></div>`; }).join('')}</div>`; }).join('')}</div>
@@ -235,7 +237,7 @@ function execute(L) {
   </div>`;
 }
 
-let SC = { from: 'paid_social', to: 'college_partners', amt: 10000, show: 0, ref: 0 };
+let SC = { from: 'paid_social', to: 'college_partners', amt: 0, show: 0, ref: 0 };
 function plan(L) {
   const d = GC.targetDerivation();
   const steps = [['2025 actual', 2050, 'base'], ...d.levers.map(l => [l.bet, l.lift, 'lift']), ['2026 plan', 2864, 'total'], ['Venue cap', 3584, 'cap']];
@@ -252,7 +254,7 @@ function plan(L) {
       <div><div class="xs muted">Projected attendees (best case)</div><div class="scnum" id="scNum"></div><div id="scDelta" class="sm"></div><div id="scBar" style="margin-top:6px"></div><div id="scNote" class="note"></div><div class="acts" id="scActs" style="margin-top:8px"></div></div>
     </div></div>
   <div class="grid g-7-5" style="margin-top:16px">
-    <div class="card"><h3>Why 2,864? 2,050 → 2,864 (+40%)</h3><div class="sub">Net incremental attendees per bet, after overlap · click a blue bar for its calculation</div><div class="wf">${bars}</div><div id="levDetail" class="note">Click a bar.</div></div>
+    <div class="card"><h3>Why 2,864? 2,050 → 2,864 (+40%)</h3><div class="sub">Net incremental attendees per bet, after overlap · click a blue bar for its calculation</div><div class="wf">${bars}</div><div id="levDetail" class="note"><b>+320 · Move money to cheaper channels</b><br>629 visitors gained in proven channels - 309 lost from cutting paid/creators <span class="tag a">S rates, A saturation</span> · click another blue bar</div></div>
     <div class="card"><h3>Targets and assumptions</h3><table><tr><td>Safe case</td><td>2,494</td></tr><tr><td><b>Plan (committed)</b></td><td><b>2,864</b></td></tr><tr><td>Stretch (venue cap)</td><td>3,584</td></tr><tr><td>Cost per attendee</td><td>₹134 → ₹105</td></tr></table>
       <h3 style="margin-top:14px">Assumption register</h3><table class="sm">${[['2025 channel show rates', 'S', 'provided data'], ['2026 timing mirrors 2025 curve', 'A', '±10% timing ≈ ±150 regs projected'], ['Deposit uplift +3 pts until test reads', 'A', '±3 pts ≈ ±85 attendees'], ['Diminishing returns (plan ÷ 2025 spend)^0.4', 'A', 'drives plan cost/reg'], ['League overlap ×0.7, friend ×0.75', 'A', 'netting vs other channels'], ['Venue cap 3,584', 'S', '2,500/day ÷ (51.5% × 1.354)']].map(([a, t, s]) => `<tr><td style="white-space:normal">${a}</td><td><span class="tag ${t === 'S' ? 's' : 'a'}">${t}</span></td><td class="xs muted" style="white-space:normal">${s}</td></tr>`).join('')}</table></div>
   </div>`;
@@ -337,16 +339,16 @@ function chartsFor(L) {
     options: { ...base, plugins: { legend: { display: true, position: 'bottom', labels: { boxWidth: 8, boxHeight: 2 } } }, scales: { x: { grid: { display: false } }, y: { grid: { color: '#f1f5f9' }, ticks: { maxTicksLimit: 5 }, suggestedMax: Math.round(Math.max(F.seasonal.regs, GC.planToDate(ST, H, GC.WEEKS)) * 1.05) } } } });
   for (const r of L.rows) mk('tr_' + r.id, { type: 'bar', data: { labels: W, datasets: [{ data: r.weeks.filter(w => w.w <= L.cw).map(w => w.regs), backgroundColor: W.map(w => w === L.cw ? '#2348ff' : '#c7d2fe'), borderRadius: 2 }] }, options: { responsive: false, plugins: { legend: { display: false }, tooltip: { enabled: false } }, scales: { x: { display: false }, y: { display: false } } } });
   const rr = L.rows.filter(x => x.recentCacVisitor).sort((a, b) => b.recentCacVisitor - a.recentCacVisitor);
-  const valLbl = { id: 'vl', afterDatasetsDraw(c) { const { ctx } = c; ctx.save(); ctx.font = '600 10.5px Inter'; c.data.datasets.forEach((ds, di) => { if (ds.noLabel) return; c.getDatasetMeta(di).data.forEach((el, i) => { const v = ds.data[i]; if (v == null || v === 0) return; ctx.fillStyle = '#334155'; const hz = c.options.indexAxis === 'y'; ctx.textAlign = hz ? (v < 0 ? 'right' : 'left') : 'center'; ctx.fillText((ds.prefix || '') + v, hz ? el.x + (v < 0 ? -4 : 4) : el.x, hz ? el.y + 4 : el.y - 4); }); }); ctx.restore(); } };
+  const valLbl = { id: 'vl', afterDatasetsDraw(c) { const { ctx } = c; ctx.save(); ctx.font = '600 10.5px Inter'; c.data.datasets.forEach((ds, di) => { if (ds.noLabel) return; c.getDatasetMeta(di).data.forEach((el, i) => { const v = ds.data[i]; if (v == null || v === 0 || (ds.minLbl && Math.abs(v) < ds.minLbl)) return; ctx.fillStyle = '#334155'; const hz = c.options.indexAxis === 'y'; ctx.textAlign = hz ? (v < 0 ? 'right' : 'left') : 'center'; ctx.fillText((ds.prefix || '') + v, hz ? el.x + (v < 0 ? -4 : 4) : el.x, hz ? el.y + 4 : el.y - 4); }); }); ctx.restore(); } };
   mk('cCac', { type: 'bar', plugins: [valLbl], data: { labels: rr.map(x => x.name.replace(' (new)', '')), datasets: [{ label: 'Marginal CAC', prefix: '₹', data: rr.map(x => Math.round(x.recentCacVisitor)), backgroundColor: rr.map(x => ({ green: '#12a150', amber: '#f59e0b', red: '#dc2626' })[gateOf(x.recentCacVisitor)]), borderRadius: 4 }, { label: 'Plan', noLabel: true, data: rr.map(x => Math.round(x.planCacVisitor)), backgroundColor: '#e2e8f0', borderRadius: 4 }] }, options: { ...base, indexAxis: 'y', plugins: { legend: { display: true, position: 'bottom', labels: { boxWidth: 10 } } }, scales: { x: { grid: { color: '#f1f5f9' }, suggestedMax: 400 }, y: { grid: { display: false } } } } });
   const D = GC.decompose(ST, H), bc = [...D.byChannel].sort((a, b) => a.gap - b.gap);
-  mk('cGap', { type: 'bar', plugins: [valLbl], data: { labels: bc.map(x => x.channel.replace(' (new)', '')), datasets: [{ label: 'Volume', data: bc.map(x => x.volumeEffect), backgroundColor: '#94a3b8', borderRadius: 3 }, { label: 'Efficiency', data: bc.map(x => x.efficiencyEffect), backgroundColor: '#2348ff', borderRadius: 3 }] }, options: { ...base, indexAxis: 'y', plugins: { legend: { display: true, position: 'bottom', labels: { boxWidth: 10 } } }, scales: { x: { stacked: true, grid: { color: '#f1f5f9' } }, y: { stacked: true, grid: { display: false } } } } });
+  mk('cGap', { type: 'bar', plugins: [valLbl], data: { labels: bc.map(x => x.channel.replace(' (new)', '')), datasets: [{ label: 'Volume', minLbl: 8, data: bc.map(x => x.volumeEffect), backgroundColor: '#94a3b8', borderRadius: 3 }, { label: 'Efficiency', minLbl: 8, data: bc.map(x => x.efficiencyEffect), backgroundColor: '#2348ff', borderRadius: 3 }] }, options: { ...base, indexAxis: 'y', plugins: { legend: { display: true, position: 'bottom', labels: { boxWidth: 10 } } }, scales: { x: { stacked: true, grid: { color: '#f1f5f9' } }, y: { stacked: true, grid: { display: false } } } } });
   mk('gapBridge', { type: 'bar', plugins: [valLbl], data: { labels: [...bc.map(x => x.channel.replace(' (new)', '')), 'TOTAL'], datasets: [{ label: 'Gap vs plan-to-date (regs)', data: [...bc.map(x => x.gap), D.total.gap], backgroundColor: [...bc.map(x => x.gap < 0 ? '#dc2626' : '#12a150'), '#0f172a'], borderRadius: 3 }] }, options: { ...base, indexAxis: 'y', scales: { x: { grid: { color: '#f1f5f9' } }, y: { grid: { display: false } } } } });
   const top = [...D.byChannel].sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap)).slice(0, 3).map(x => x.channel);
   mk('cWow', { type: 'line', data: { labels: W.map(tw), datasets: L.rows.map(x => { const hl = top.includes(x.name); const c = hl ? ['#2348ff', '#dc2626', '#f59e0b'][top.indexOf(x.name)] : '#cbd5e1'; return { label: x.name, data: x.weeks.filter(w => w.w <= L.cw).map(w => w.regs), borderColor: c, backgroundColor: c, borderWidth: hl ? 2.5 : 1.2, pointRadius: hl ? 2.5 : 0, tension: .3, order: hl ? 0 : 1 }; }) }, options: { ...base, plugins: { legend: { display: true, position: 'right', labels: { boxWidth: 8 } } }, scales: { x: { grid: { display: false } }, y: { grid: { color: '#f1f5f9' } } } } });
   mk('cEv', { type: 'bubble', data: { datasets: ST.bets.map(b => { const s = GC.betStatus(b, L, ST).status; const c = ({ green: '#12a150', amber: '#f59e0b', red: '#dc2626' })[s] || '#94a3b8'; return { label: '#' + b.id + ' ' + b.name, data: [{ x: Math.max(0.5, b.cost / 1000), y: Math.round(b.lift * b.conf), r: 6 + b.conf * 14 }], backgroundColor: c + 'cc', borderColor: c }; }) }, options: { ...base, plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => `${c.dataset.label}: EV ${c.raw.y}, cost ₹${c.raw.x}K` } } }, scales: { x: { type: 'logarithmic', title: { display: true, text: 'Cost (₹K, log scale; ₹0 shown at 0.5)' }, grid: { color: '#f1f5f9' }, min: 0.3, max: 200 }, y: { title: { display: true, text: 'EV (visitors)' }, grid: { color: '#f1f5f9' }, min: 0, max: 300 } } }, plugins: [{ id: 'bl', afterDatasetsDraw(c) { const { ctx } = c; ctx.save(); ctx.font = '600 11px Inter'; ctx.fillStyle = '#334155'; c.data.datasets.forEach((ds, i) => { const el = c.getDatasetMeta(i).data[0]; ctx.fillText(ds.label.split(' ')[0], el.x + 10, el.y + 4); }); ctx.restore(); } }] });
   const ch = Object.values(H.channels).sort((a, b) => a.cacVisitor - b.cacVisitor);
-  mk('cHist', { type: 'bar', plugins: [valLbl], data: { labels: ch.map(c => c.name.replace('Student ', '').replace(' Search', '').replace(' Groups', '').replace('Campus ', '').replace(' Partners', '').replace(' Partnerships', ' partners')), datasets: [{ label: '₹ per visitor', prefix: '₹', data: ch.map(c => Math.round(c.cacVisitor)), backgroundColor: ch.map(c => c.cacVisitor > 200 ? '#dc2626' : '#2348ff'), borderRadius: 4, yAxisID: 'y' }, { type: 'line', noLabel: true, label: 'Show rate %', data: ch.map(c => Math.round(c.showRate * 100)), borderColor: '#12a150', backgroundColor: '#12a150', yAxisID: 'y1', pointRadius: 4, showLine: false }] }, options: { ...base, plugins: { legend: { display: true, position: 'bottom', labels: { boxWidth: 10 } } }, scales: { x: { grid: { display: false } }, y: { grid: { color: '#f1f5f9' }, suggestedMax: 380 }, y1: { position: 'right', min: 0, max: 100, grid: { display: false } } } } });
+  mk('cHist', { type: 'bar', plugins: [valLbl], data: { labels: ch.map(c => ({ referrals: 'Referrals', organic: 'Organic', college_partners: 'College', community: 'Community', ambassadors: 'Ambassadors', paid_social: 'Paid social', creators: 'Creators' })[c.channel]), datasets: [{ label: '₹ per visitor', prefix: '₹', data: ch.map(c => Math.round(c.cacVisitor)), backgroundColor: ch.map(c => c.cacVisitor > 200 ? '#dc2626' : '#2348ff'), borderRadius: 4, yAxisID: 'y' }, { type: 'line', noLabel: true, label: 'Show rate %', data: ch.map(c => Math.round(c.showRate * 100)), borderColor: '#12a150', backgroundColor: '#12a150', yAxisID: 'y1', pointRadius: 4, showLine: false }] }, options: { ...base, plugins: { legend: { display: true, position: 'bottom', labels: { boxWidth: 10 } } }, scales: { x: { grid: { display: false } }, y: { grid: { color: '#f1f5f9' }, suggestedMax: 380 }, y1: { position: 'right', min: 0, max: 100, grid: { display: false } } } } });
   if (BASE.hourly) { const hrs = [10, 11, 12, 13, 14, 15, 16, 17]; mk('cHour', { type: 'bar', data: { labels: hrs.map(h => h + ':00'), datasets: [{ label: 'Day 1', data: hrs.map(h => BASE.hourly['12'][h] || 0), backgroundColor: '#2348ff', borderRadius: 3 }, { label: 'Day 2', data: hrs.map(h => BASE.hourly['13'][h] || 0), backgroundColor: '#a5b4fc', borderRadius: 3 }, { type: 'line', label: '2026 plan peak (×1.40)', data: hrs.map(h => Math.round((BASE.hourly['12'][h] || 0) * 2864 / 2050)), borderColor: '#f59e0b', pointRadius: 0, borderWidth: 2 }, { type: 'line', label: 'Gate capacity/hour (A)', data: hrs.map(() => 313), borderColor: '#dc2626', borderDash: [5, 4], pointRadius: 0 }] }, options: { ...base, plugins: { legend: { display: true, position: 'bottom', labels: { boxWidth: 10 } } }, scales: { x: { grid: { display: false } }, y: { grid: { color: '#f1f5f9' } } } } }); }
 }
 
@@ -420,9 +422,9 @@ function runTool(name, a) {
 }
 function initChat() {
   $('#chatForm').onsubmit = e => { e.preventDefault(); const q = $('#chatIn').value.trim(); if (q) { $('#chatIn').value = ''; ask(q); } };
-  const sug = ['Why are we behind pace?', 'Which channel should we cut or scale, and why?', 'What if we move ₹5K instead?', 'Why is the target 2,864?', 'What was the 2025 show rate for referrals vs paid social?', "What's the gender split of registrants?", 'Create a task for the referrals owner to fix CAC'];
+  const sug = ['▶ Run guided demo (6 steps)', 'Why are we behind pace?', 'Which channel should we cut or scale, and why?', 'What if we move ₹5K instead?', 'Why is the target 2,864?', 'What was the 2025 show rate for referrals vs paid social?', "What's the gender split of registrants?", 'Create a task for the referrals owner to fix CAC'];
   $('#suggest').innerHTML = sug.map(s => `<button type="button">${esc(s)}</button>`).join('');
-  $('#suggest').querySelectorAll('button').forEach(b => b.onclick = () => ask(b.textContent));
+  $('#suggest').querySelectorAll('button').forEach(b => b.onclick = () => b.textContent.startsWith('▶') ? demo() : ask(b.textContent));
   renderChat();
 }
 let VIS = [];
@@ -434,6 +436,10 @@ function renderChat() {
   $('#chat').querySelectorAll('[data-apply]').forEach(b => b.onclick = () => { const a = JSON.parse(b.dataset.apply); const L = GC.live(ST, H); const f = L.rows.find(r => r.channel === a.from || r.name === a.from), t = L.rows.find(r => r.channel === a.to || r.name === a.to); if (f) SC.from = f.channel; if (t) SC.to = t.channel; SC.amt = Math.min(20000, +a.amount || 0); go('plan'); });
   $('#chat').querySelectorAll('[data-ok]').forEach(b => b.onclick = () => { const m = VIS[+b.dataset.ok]; const res = addTask(m.p); m.done = res.error ? 'Not saved: ' + res.error : `Confirmed: saved as ${res.id}. See 4 · Execute.`; CHAT.push({ role: 'user', content: `[UI] User clicked Confirm. Result: ${m.done}` }); renderChat(); });
   $('#chat').querySelectorAll('[data-no]').forEach(b => b.onclick = () => { const m = VIS[+b.dataset.no]; m.done = 'Cancelled by user. Nothing saved.'; CHAT.push({ role: 'user', content: '[UI] User clicked Cancel on the proposed task.' }); renderChat(); });
+}
+async function demo() {
+  const steps = ['Why are we behind pace? Give the top 2 drivers with numbers.', 'What if we move ₹5,000 from Paid Social to College Partnerships instead?', 'Create a task for the Student Referrals owner to refresh incentives, due next week.', 'Is the reactivation holdout result statistically significant? Show n and z.', "What's the gender split of registrants?", 'What was the 2025 show rate for referrals vs paid social?'];
+  for (const s of steps) { await ask(s); await new Promise(r => setTimeout(r, 400)); }
 }
 async function ask(q) {
   VIS.push({ r: 'u', x: q }); CHAT.push({ role: 'user', content: q }); VIS.push({ r: 't', x: 'thinking…' }); renderChat();
