@@ -99,7 +99,7 @@ function home(L) {
       <div class="gapnum ${sev}">${hi >= plan ? '+' + fmt(hi - plan) : '−' + fmt(plan - hi)}<span class="gaprange"> to −${fmt(plan - lo)}</span></div>
       <div class="gaplbl">attendees short of the 2,864 plan <span class="muted">· projected ${fmt(lo)}–${fmt(hi)} (pace-only to 2025-seasonality)</span></div>
       <div class="chg">${mv == null ? '' : `<span class="delta ${mv >= 0 ? 'up' : 'dn'}">${mv >= 0 ? '▲' : '▼'} ${sgn(mv)}</span> projection change since ${tw(L.cw - 1)}`}</div>
-      <div class="why"><b>Why:</b> registrations ${fmt(-D.total.gap)} behind plan-to-date. ${neg.slice(0, 3).map(x => `${esc(x.channel)} ${sgn(x.gap)}`).join(', ')}${neg.length > 3 ? `, others ${sgn(neg.slice(3).reduce((a, x) => a + x.gap, 0))}` : ''}${pos.length ? `; offset by ${pos.map(x => `${esc(x.channel)} ${sgn(x.gap)}`).join(', ')}` : ''}.</div>
+      <div class="why"><b>Why:</b> registrations ${fmt(-D.total.gap)} behind plan-to-date. ${neg.slice(0, 3).map(x => `${esc(x.channel)} ${sgn(x.gap)}`).join(', ')}${neg.length > 3 ? `, others ${sgn(neg.slice(3).reduce((a, x) => a + x.gap, 0))}` : ''}${pos.length ? `; offset by ${pos.map(x => `${esc(x.channel)} ${sgn(x.gap)}`).join(', ')}` : ''}. <span class="muted">(channels rounded individually, ±1)</span></div>
       <div class="acts" style="margin-top:12px"><button class="chip-btn solid" data-act="go:gap">Explain the gap →</button><button class="chip-btn" data-act="go:brief">Monday briefing</button><button class="chip-btn" data-act="ai:Why are we behind pace and what are the top 2 actions this week?">✦ Ask AI</button></div>
     </div>
     <div class="h-right"><div class="xs muted" style="margin-bottom:4px">Cumulative registrations vs plan · projected attendee range</div><div style="height:170px"><canvas id="burn"></canvas></div>${rangeBar(lo, hi, L.cap)}</div>
@@ -388,6 +388,7 @@ RULES:
 17. Follow-ups ('instead', 'that', 'only ₹2,000'): reuse the channels/amounts from the previous turn.
 18. When the data cannot answer, name the missing field AND offer one concrete query it can run (e.g. registrations and show rate by channel).
 19. Provenance tags: 2025 dataset facts = (S); anything 2026 (registrations, spend, CAC, tasks, gaps) = (SIM); targets, show-rate and lift estimates = (A). Never tag 2026 numbers as (S). Say each fact once; never repeat a paragraph.
+21. If parts you list don't add up to a total because of rounding (e.g. volume −5 + efficiency −53 vs gap −57), add '(±1 rounding)'. When quoting 2026 channel CACs, say 'marginal, SIM' to distinguish them from 2025 averages.
 20. Be concise: max ~150 words unless asked for detail.`;
 const TOOLS = [
   t('get_overview', 'Live headline: registrations, spend, pacing vs plan, projected attendees (two methods), alerts, budget.', {}),
