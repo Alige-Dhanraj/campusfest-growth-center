@@ -276,21 +276,16 @@ function runScenario(L) {
 }
 
 function history() {
-  const ch = Object.values(H.channels).sort((a, b) => a.cacVisitor - b.cacVisitor);
-  const L = GC.live(ST, H), F = GC.forecasts(ST, H);
-  const lessons = [['875 people (31%) signed up but never came', 'Show rate 68.8% was the biggest leak', 'Bet 2: ₹49 deposit + waitlist release', 2], ['Paid social & creators: ₹274–337 per visitor, 50% show', '4–5× referrals (₹69), half the turn-up', 'Bet 1: cut to 20% of budget, move ₹1L', 1], [`Nurture emails: ${pct(H.nurture.nurturedShow, 1)} vs ${pct(H.nurture.notNurturedShow, 1)} show`, 'No measurable effect', 'Rejected: more reminder emails', 0], [`${fmt(H.bothDays)} came both days`, 'A loyal core that brings friends', 'Bet 5: bring-a-friend day-2 pass', 5]];
-  return `<div class="card"><h3>What 2025 taught us → what we changed in 2026</h3><div class="sub">Every 2026 bet traces back to evidence in the provided dataset <span class="tag s">S</span></div>
-    <table><thead><tr><th>Evidence (2025)</th><th style="text-align:left">So what</th><th style="text-align:left">2026 decision</th><th>Status now</th></tr></thead><tbody>${lessons.map(([e, s, d, b]) => { const st = b ? GC.betStatus(ST.bets[b - 1], L, ST).status : 'rejected'; return `<tr><td style="white-space:normal"><b>${esc(e)}</b></td><td style="text-align:left;white-space:normal">${esc(s)}</td><td style="text-align:left;white-space:normal">${esc(d)}</td><td><span class="pill ${st === 'no data' || st === 'rejected' ? 'grey' : st}">${st}</span></td></tr>`; }).join('')}</tbody></table></div>
-  <div class="grid g-7-5" style="margin-top:16px">
-    <div class="card"><h3>2025 actual vs 2026 plan vs 2026 projection</h3><table><thead><tr><th>Metric</th><th>2025 <span class="tag s">S</span></th><th>2026 plan <span class="tag a">A</span></th><th>2026 now <span class="tag sim">SIM</span></th></tr></thead><tbody>
-      <tr><td>Verified attendees</td><td>2,050</td><td>2,864</td><td>${fmt(F.linear.attendees)}–${fmt(F.seasonal.attendees)}</td></tr>
-      <tr><td>Registrations</td><td>2,800</td><td>3,430</td><td>${fmt(F.seasonal.regs)} proj.</td></tr>
-      <tr><td>Show rate</td><td>68.8%</td><td>79.9%</td><td>${pct(F.blendedShowRate, 1)} exp.</td></tr>
-      <tr><td>Cost per attendee</td><td>₹134</td><td>₹105</td><td>${rs(L.blendedCac)} (expected visitors)</td></tr>
-      <tr><td>Paid + creators share of budget</td><td>51%</td><td>20%</td><td>${pct((L.rows.filter(r => ['paid_social', 'creators'].includes(r.channel)).reduce((a, r) => a + r.spend, 0)) / L.spend)} of spend</td></tr></tbody></table></div>
-    <div class="card"><h3>Cost per verified visitor, 2025</h3><div class="sub">Bars = ₹ per visitor · dots = show rate</div><div style="height:230px"><canvas id="cHist"></canvas></div></div>
-  </div>
-  <div class="card" style="margin-top:16px"><h3>Event-day gate flow · verified check-ins per hour</h3><div class="sub">2025 peak ${Math.max(...Object.values(BASE.hourly['12']))}/hour vs gate capacity ≈313/hour <span class="tag a">A</span> · at the 2026 plan, peak-day arrivals rise ~${pct(2864 / 2050 - 1)} → check staffing for ~${fmt(Math.max(...Object.values(BASE.hourly['12'])) * 2864 / 2050)}/hour</div><div style="height:220px"><canvas id="cHour"></canvas></div></div>`;
+  const lastUser = CHAT.map(m => m.role).lastIndexOf('user');
+  let a0 = Math.max(0, CHAT.length - 30); while (a0 > 0 && CHAT[a0].role !== 'user') a0--;
+  const win = CHAT.slice(a0).map((m, i) => m.role === 'tool' && (a0 + i) < lastUser ? { ...m, content: m.content.slice(0, 600) } : m);
+  // Sanitize: every tool message must answer a tool_call in the window, and every tool_call must have its answer (API requirement).
+  const answered = new Set(win.filter(m => m.role === 'tool').map(m => m.tool_call_id)), asked = new Set();
+  return win.filter(m => {
+    if (m.role === 'assistant' && m.tool_calls) { if (!m.tool_calls.every(c => c.id && answered.has(c.id))) return false; m.tool_calls.forEach(c => asked.add(c.id)); return true; }
+    if (m.role === 'tool') return asked.has(m.tool_call_id);
+    return true;
+  });
 }
 
 // ---------- bindings ----------
@@ -434,15 +429,15 @@ function initChat() {
   $('#suggest').querySelectorAll('button').forEach(b => b.onclick = () => b.textContent.startsWith('▶') ? demo() : ask(b.textContent));
   renderChat();
 }
-let VIS = [];
+let VIS = [], UINOTE = []; // UI events are attached to the next user turn so they never split a tool-call chain
 function renderChat() {
   $('#chat').innerHTML = (VIS.length ? VIS : [{ r: 'a', x: 'Hi! I answer only from the live data in this app (2025 dataset + simulated 2026 scenario). Ask me to measure, diagnose, recommend, or create a task. I will tell you when the data cannot answer.' }])
     .map(m => m.r === 'apply' ? `<div><button class="chip-btn solid" data-apply='${esc(JSON.stringify(m.a))}'>Open this scenario in the simulator →</button></div>` : m.r === 'confirm' ? `<div class="confirm"><b>Proposed task</b> (not saved yet)<br>${esc(m.p.title)}<br><span class="muted">Owner ${esc(m.p.owner)} · due ${esc(m.p.due)} · ${esc(m.p.link)}</span><br>${esc(m.p.reason)}<div class="row" style="margin-top:6px">${m.done ? `<i>${esc(m.done)}</i>` : `<button data-ok="${m.i}">Confirm</button><button class="ghost" data-no="${m.i}">Cancel</button>`}</div></div>`
       : `<div class="msg ${m.r}">${esc(m.x)}</div>`).join('');
   $('#chat').scrollTop = 1e9;
   $('#chat').querySelectorAll('[data-apply]').forEach(b => b.onclick = () => { const a = JSON.parse(b.dataset.apply); const L = GC.live(ST, H); const f = L.rows.find(r => r.channel === a.from || r.name === a.from), t = L.rows.find(r => r.channel === a.to || r.name === a.to); if (f) SC.from = f.channel; if (t) SC.to = t.channel; SC.amt = Math.min(20000, +a.amount || 0); go('plan'); });
-  $('#chat').querySelectorAll('[data-ok]').forEach(b => b.onclick = () => { const m = VIS[+b.dataset.ok]; const res = addTask(m.p); m.done = res.error ? 'Not saved: ' + res.error : `Confirmed: saved as ${res.id}. See 4 · Execute.`; CHAT.push({ role: 'user', content: `[UI] User clicked Confirm. Result: ${m.done}` }); renderChat(); });
-  $('#chat').querySelectorAll('[data-no]').forEach(b => b.onclick = () => { const m = VIS[+b.dataset.no]; m.done = 'Cancelled by user. Nothing saved.'; CHAT.push({ role: 'user', content: '[UI] User clicked Cancel on the proposed task.' }); renderChat(); });
+  $('#chat').querySelectorAll('[data-ok]').forEach(b => b.onclick = () => { const m = VIS[+b.dataset.ok]; const res = addTask(m.p); m.done = res.error ? 'Not saved: ' + res.error : `Confirmed: saved as ${res.id}. See 4 · Execute.`; UINOTE.push(`[UI] User clicked Confirm. Result: ${m.done}`); renderChat(); });
+  $('#chat').querySelectorAll('[data-no]').forEach(b => b.onclick = () => { const m = VIS[+b.dataset.no]; m.done = 'Cancelled by user. Nothing saved.'; UINOTE.push('[UI] User clicked Cancel on the proposed task.'); renderChat(); });
 }
 async function demo() {
   const steps = ['Why are we behind pace? Give the top 2 drivers with numbers.', 'What if we move ₹5,000 from Paid Social to College Partnerships instead?', 'And if we only move ₹2,000?', 'Create a task for the College Partnerships owner to execute the ₹5,000 move, due next week.', 'What is open on the board now, and did creating that task change the projection?', 'Is the reactivation holdout result statistically significant? Show n and z.', "What's the gender split of registrants?"];
@@ -461,7 +456,8 @@ function snapshot() {
 // Keep old tool outputs short in history: fewer input tokens = faster first token.
 function history() {
   const lastUser = CHAT.map(m => m.role).lastIndexOf('user');
-  return CHAT.slice(-30).map((m, i, a) => m.role === 'tool' && (CHAT.length - a.length + i) < lastUser ? { ...m, content: m.content.slice(0, 600) } : m);
+  let a0 = Math.max(0, CHAT.length - 30); while (a0 > 0 && CHAT[a0].role !== 'user') a0--; // never start mid tool-call chain
+  return CHAT.slice(a0).map((m, i, a) => m.role === 'tool' && (a0 + i) < lastUser ? { ...m, content: m.content.slice(0, 600) } : m);
 }
 async function streamTurn(onText) {
   const res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'system', content: SYS + '\n\nLIVE SNAPSHOT (current, SIM/A provenance; use it directly instead of calling get_overview/get_channels/get_bets/decompose_gap unless you need more fields):\n' + snapshot() }, ...history()], tools: TOOLS }) });
@@ -490,7 +486,7 @@ function gateLine(q) {
   const sig = /significant/i.test(s.detail || '') && !/not significant|inconclusive/i.test(s.detail || ''); return `Gate: ${String(s.status).toUpperCase()} — ${s.action}${s.detail ? ' (' + s.detail + ')' : ''}` + (sig && /amber/i.test(s.status) ? '\nStatistically real, commercially not yet: the lift is significant but below the green threshold, so change the message/offer and re-test before scaling.' : '');
 }
 async function ask(q) {
-  VIS.push({ r: 'u', x: q }); CHAT.push({ role: 'user', content: q }); VIS.push({ r: 't', x: 'thinking…' }); renderChat();
+  VIS.push({ r: 'u', x: q }); CHAT.push({ role: 'user', content: (UINOTE.length ? UINOTE.splice(0).join('\n') + '\n\n' : '') + q }); VIS.push({ r: 't', x: 'thinking…' }); renderChat();
   const t0 = performance.now();
   try {
     for (let step = 0; step < 6; step++) {
