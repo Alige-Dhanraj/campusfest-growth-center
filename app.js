@@ -381,7 +381,7 @@ RULES:
 10. If a tool returns an error saying a field is not in the data, tell the user the data cannot answer and why; NEVER present "undefined"/null groups as findings.
 11. Tasks: owners must be real people/roles from get_channels/get_bets/list_tasks (e.g. the referrals campaign owner). Pick a due week that is not in the past (current week from get_overview). Link the task to the relevant bet or campaign.
 12. Weeks: T-n means n weeks before the fest. The current week is in get_overview (thisWeek); 'next week' = nextWeek (e.g. now T-5 -> next week T-4, NOT T-1). Call get_overview before choosing a due week.
-13. When discussing a bet, always state its gate status (green/amber/red/no data) and the pre-agreed action, even if a sub-result is significant.
+13. When discussing a bet or experiment, your FIRST line must be 'Gate: <GREEN|AMBER|RED|NO DATA> — <pre-agreed action>' using the gate from the snapshot/get_bets, THEN the stats. A significant sub-result does not make the gate green.
 14. Be concise: short paragraphs or bullets, max ~180 words unless asked for detail.`;
 const TOOLS = [
   t('get_overview', 'Live headline: registrations, spend, pacing vs plan, projected attendees (two methods), alerts, budget.', {}),
@@ -443,29 +443,62 @@ async function demo() {
   const steps = ['Why are we behind pace? Give the top 2 drivers with numbers.', 'What if we move ₹5,000 from Paid Social to College Partnerships instead?', 'Create a task for the Student Referrals owner to refresh incentives, due next week.', 'Is the reactivation holdout result statistically significant? Show n and z.', "What's the gender split of registrants?", 'What was the 2025 show rate for referrals vs paid social?'];
   for (const s of steps) { await ask(s); await new Promise(r => setTimeout(r, 400)); }
 }
+// Snapshot of the live state sent with every turn, so most questions need 0-1 tool round trips (latency).
+function snapshot() {
+  try {
+    const L = GC.live(ST, H), r = x => typeof x === 'number' ? Math.round(x * 100) / 100 : x;
+    return JSON.stringify({ overview: runTool('get_overview', {}), channels: L.rows.map(x => ({ channel: x.channel, name: x.name, owner: x.owner, status: x.status, budget: x.budget, spend: x.spend, regs: x.regs, costPerReg: r(x.costPerReg), cacToDate: r(x.cacVisitor), marginalCac2wk: r(x.recentCacVisitor), planCac: r(x.planCacVisitor), projectedVisitors: Math.round(x.projVisitors) })), gap: GC.decompose(ST, H), bets: runTool('get_bets', {}).bets.map(b => ({ id: b.id, name: b.name, owner: b.owner, gate: b.status, detail: b.signalDetail, action: b.action })) });
+  } catch (e) { return '{}'; }
+}
+// Keep old tool outputs short in history: fewer input tokens = faster first token.
+function history() {
+  const lastUser = CHAT.map(m => m.role).lastIndexOf('user');
+  return CHAT.slice(-30).map((m, i, a) => m.role === 'tool' && (CHAT.length - a.length + i) < lastUser ? { ...m, content: m.content.slice(0, 600) } : m);
+}
+async function streamTurn(onText) {
+  const res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'system', content: SYS + '\n\nLIVE SNAPSHOT (current, SIM/A provenance; use it directly instead of calling get_overview/get_channels/get_bets/decompose_gap unless you need more fields):\n' + snapshot() }, ...history()], tools: TOOLS }) });
+  if (!res.ok || !(res.headers.get('content-type') || '').includes('event-stream')) { const j = await res.json().catch(() => ({})); throw new Error(j.error || res.status); }
+  const rd = res.body.getReader(), dec = new TextDecoder(); let buf = '', content = '', calls = [];
+  for (;;) {
+    const { done, value } = await rd.read(); if (done) break;
+    buf += dec.decode(value, { stream: true }); const lines = buf.split('\n'); buf = lines.pop();
+    for (const ln of lines) {
+      if (!ln.startsWith('data: ') || ln === 'data: [DONE]') continue;
+      let d; try { d = JSON.parse(ln.slice(6)).choices?.[0]?.delta; } catch { continue; } if (!d) continue;
+      if (d.content) { content += d.content; onText(content); }
+      (d.tool_calls || []).forEach(tc => { const c = calls[tc.index] ||= { id: '', type: 'function', function: { name: '', arguments: '' } }; if (tc.id) c.id = tc.id; if (tc.function?.name) c.function.name += tc.function.name; if (tc.function?.arguments) c.function.arguments += tc.function.arguments; });
+    }
+  }
+  calls = calls.filter(Boolean);
+  return calls.length ? { role: 'assistant', content: content || null, tool_calls: calls } : { role: 'assistant', content };
+}
 async function ask(q) {
   VIS.push({ r: 'u', x: q }); CHAT.push({ role: 'user', content: q }); VIS.push({ r: 't', x: 'thinking…' }); renderChat();
+  const t0 = performance.now();
   try {
-    for (let step = 0; step < 8; step++) {
-      const res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'system', content: SYS }, ...CHAT.slice(-40)], tools: TOOLS }) });
-      const j = await res.json(); if (!res.ok) throw new Error(j.error || res.status);
-      const m = j.message; CHAT.push(m);
-      if (m.tool_calls && m.tool_calls.length) {
+    for (let step = 0; step < 6; step++) {
+      let live = null;
+      const m = await streamTurn(txt => { if (!live) { VIS.pop(); if (step === 0) VIS.push({ r: 't', x: '✓ evidence: live snapshot (overview, channels, gap, gates)' }); live = { r: 'a', x: '' }; VIS.push(live); renderChat(); } live.x = txt; const el = $('#chat').lastElementChild; if (el) { el.textContent = txt; $('#chat').scrollTop = 1e9; } else renderChat(); });
+      CHAT.push(m);
+      if (m.tool_calls) {
+        if (live) { VIS.pop(); }
+        if (VIS[VIS.length - 1]?.x !== 'thinking…') VIS.push({ r: 't', x: 'thinking…' });
         for (const c of m.tool_calls) {
           let args = {}; try { args = JSON.parse(c.function.arguments || '{}'); } catch { }
           const out = runTool(c.function.name, args);
           VIS.splice(VIS.length - 1, 0, { r: 't', x: `✓ evidence: ${c.function.name}${Object.keys(args).length ? ' ' + JSON.stringify(args) : ''}` });
-          CHAT.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(out).slice(0, 12000) });
+          CHAT.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(out).slice(0, 8000) });
           if (c.function.name === 'simulate_reallocation' && out && !out.error) VIS.splice(VIS.length - 1, 0, { r: 'apply', a: args });
           if (c.function.name === 'propose_task' && PENDING) { VIS.splice(VIS.length - 1, 0, { r: 'confirm', p: PENDING, i: VIS.length - 1 }); PENDING = null; }
         }
         renderChat(); continue;
       }
-      VIS.pop(); VIS.push({ r: 'a', x: m.content || '(no answer)' });
+      if (!live) { VIS.pop(); VIS.push({ r: 'a', x: m.content || '(no answer)' }); }
+      VIS.push({ r: 't', x: `answered in ${((performance.now() - t0) / 1000).toFixed(1)}s` });
       VIS.forEach((v, i) => { if (v.r === 'confirm') v.i = i; }); renderChat(); return;
     }
-    VIS.pop(); VIS.push({ r: 'a', x: 'I stopped after 8 tool steps without a final answer. Please narrow the question.' });
-  } catch (e) { VIS.pop(); VIS.push({ r: 'a', x: 'Copilot unavailable: ' + e.message + (location.protocol === 'file:' ? ' (open via the deployed site so /api/chat works)' : '') }); }
+    VIS.pop(); VIS.push({ r: 'a', x: 'I stopped after 6 tool steps without a final answer. Please narrow the question.' });
+  } catch (e) { if (VIS[VIS.length - 1]?.r === 't') VIS.pop(); VIS.push({ r: 'a', x: 'Copilot unavailable: ' + e.message + (location.protocol === 'file:' ? ' (open via the deployed site so /api/chat works)' : '') }); }
   VIS.forEach((v, i) => { if (v.r === 'confirm') v.i = i; }); renderChat();
 }
 boot();
