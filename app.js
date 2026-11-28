@@ -455,13 +455,13 @@ function snapshot() {
   } catch (e) { return '{}'; }
 }
 // Keep old tool outputs short in history: fewer input tokens = faster first token.
-function history() {
+function chatHistory() {
   const lastUser = CHAT.map(m => m.role).lastIndexOf('user');
   let a0 = Math.max(0, CHAT.length - 30); while (a0 > 0 && CHAT[a0].role !== 'user') a0--; // never start mid tool-call chain
   return CHAT.slice(a0).map((m, i, a) => m.role === 'tool' && (a0 + i) < lastUser ? { ...m, content: m.content.slice(0, 600) } : m);
 }
 async function streamTurn(onText) {
-  const res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'system', content: SYS + '\n\nLIVE SNAPSHOT (current, SIM/A provenance; use it directly instead of calling get_overview/get_channels/get_bets/decompose_gap unless you need more fields):\n' + snapshot() }, ...history()], tools: TOOLS }) });
+  const res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'system', content: SYS + '\n\nLIVE SNAPSHOT (current, SIM/A provenance; use it directly instead of calling get_overview/get_channels/get_bets/decompose_gap unless you need more fields):\n' + snapshot() }, ...chatHistory()], tools: TOOLS }) });
   if (!res.ok || !(res.headers.get('content-type') || '').includes('event-stream')) { const j = await res.json().catch(() => ({})); throw new Error(j.error || res.status); }
   const rd = res.body.getReader(), dec = new TextDecoder(); let buf = '', content = '', calls = [];
   for (;;) {
