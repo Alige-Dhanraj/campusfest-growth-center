@@ -146,7 +146,9 @@ Nurture emails showed no effect: a 69.0% show rate with nurture (n = 700) agains
 - **Product:** vanilla HTML, CSS and JS, Chart.js 4 (CDN), a Vercel serverless function (Node) and the OpenAI Chat Completions API with tool calling.
 - **Data preparation:** Python with pandas.
 - **Build and review:** Claude was used for building, with ChatGPT and DeepSeek as independent reviewers of the plan and the product. Everything written by AI was checked against the dataset by recomputation.
-- **Plans:** Vercel Hobby (free), GitHub free and an OpenAI API key (pay-as-you-go).
+- **Plans:** Vercel Hobby (free), GitHub free and an OpenAI API key (pay-as-you-go, `gpt-4.1-mini`, fallback `gpt-4o-mini`).
+- **Reused / modified / verified:** reused Chart.js and the Inter font from public CDNs (unmodified); everything else (engine, views, copilot tools, prompt) was written for this assignment. Every 2025 number was re-derived in pandas from the original xlsx; the 2026 scenario, the deck model and the copilot answers were cross-checked against each other and reviewed in 3 independent rounds (Claude, ChatGPT, DeepSeek).
+- **External sources:** Bengaluru college count (1,106, the most of any district) from [AISHE 2021-22 report, Ministry of Education](https://aishe.gov.in/aishe/reports); everything else comes from the provided dataset (S) or is a labelled assumption (A).
 
 ## 7. Setup
 1. Fork or clone the repo, then import it on vercel.com/new. No build step is needed.
@@ -154,6 +156,8 @@ Nurture emails showed no effect: a 69.0% show rate with nurture (n = 700) agains
 3. Deploy. To run locally, use `npx vercel dev`; a plain static server works for everything except the copilot.
 
 ## 8. Testing (changed data, calculations, cannot-answer)
+Verified on production (28 Nov 2026): adding 100 referral registrations to the latest week and saving moved the gap from −90 to +10 and the projection from 2,587 to 2,738; the change survived a page reload, and the copilot's next answer used the new numbers. Unfamiliar questions tested: "+20% referral spend at current cost per registration" (≈60 extra regs, computed with the calculator tool), "2025 college-partner registrants who attended both days" (146, from the 2025 records), "which owner has the most overdue tasks", and "weather on fest day" (correctly: the data can't answer).
+
 - **2025 figures.** The headline numbers (2,050 visitors, 2,800 registrations, ₹2.74L spend, 725 two-day visitors, channel CAC) were recomputed in pandas and match the app.
 - **Changed data.** Edit any weekly registrations or spend in **4 · Execute** and the funnel, pacing, gates, forecasts and copilot answers all change, because the copilot re-reads the live state through tools.
 - **Example test prompts**

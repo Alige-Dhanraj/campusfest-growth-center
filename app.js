@@ -382,7 +382,8 @@ RULES:
 16. Recommendations: end with 'Do:' (one action, owner, by when), 'Why:' (the number), 'Risk / what would change this:' (one line). No generic 'Interpretation/Confidence' boilerplate.
 17. Follow-ups ('instead', 'that', 'only ₹2,000'): reuse the channels/amounts from the previous turn.
 18. When the data cannot answer, name the missing field AND offer one concrete query it can run (e.g. registrations and show rate by channel).
-19. Be concise: max ~150 words unless asked for detail.`;
+19. Provenance tags: 2025 dataset facts = (S); anything 2026 (registrations, spend, CAC, tasks, gaps) = (SIM); targets, show-rate and lift estimates = (A). Never tag 2026 numbers as (S). Say each fact once; never repeat a paragraph.
+20. Be concise: max ~150 words unless asked for detail.`;
 const TOOLS = [
   t('get_overview', 'Live headline: registrations, spend, pacing vs plan, projected attendees (two methods), alerts, budget.', {}),
   t('get_channels', 'Per-campaign 2026 metrics (SIM): budget, spend, leads, regs, cost/reg, show rate assumption, CAC to date, marginal CAC (last 2 weeks), plan CAC, projected visitors, owner, status.', {}),
