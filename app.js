@@ -198,10 +198,12 @@ function chartsFor(L) {
   mk('cWow', { type: 'line', data: { labels: weeks.slice(0, L.cw), datasets: L.rows.map((x, i) => ({ label: x.name, data: x.weeks.filter(w => w.w <= L.cw).map(w => w.regs), borderColor: ['#1f4fff', '#dc2626', '#f59e0b', '#16a34a', '#7c3aed', '#0891b2', '#db2777', '#65a30d', '#6b7280'][i % 9] })) }, options: { plugins: { legend: { labels: { boxWidth: 10 } } } } });
 }
 
+const knownOwners = () => [...new Set([...ST.campaigns.map(c => c.owner), ...ST.bets.map(b => b.owner), ...ST.tasks.map(t => t.owner)])];
 function addTask({ title, owner, due, link }) {
   title = String(title || '').trim(); owner = String(owner || '').trim();
   if (title.length < 4) return { error: 'Task title is required (min 4 characters).' };
   if (!owner) return { error: 'Owner is required.' };
+  const owners = knownOwners(); if (!owners.map(o => o.toLowerCase()).includes(owner.toLowerCase())) return { error: `Unknown owner "${owner}". Valid owners: ${owners.join(', ')}` };
   if (!/^T-(10|[1-9])$/.test(due || '')) return { error: 'Due must be T-1 … T-10.' };
   const id = 'T' + (Math.max(0, ...ST.tasks.map(t => +t.id.slice(1))) + 1);
   ST.tasks.push({ id, title, owner, due, status: 'todo', link: link || '' }); save(`Task ${id} created: “${title}” (${owner}, ${due})`);
@@ -220,7 +222,10 @@ RULES:
 6. Gates: use get_bets for green/amber/red status; recommend the gate's predefined action.
 7. Tasks: you can only PROPOSE a task with propose_task; the user must click Confirm. Never say a task was created until the tool result says confirmed.
 8. Follow-ups: reuse the previous question's entities/filters unless the user changes them. If ambiguous, ask one short clarifying question.
-9. Be concise: short paragraphs or bullets, max ~180 words unless asked for detail.`;
+9. DIAGNOSIS RECIPE for any "why / what's wrong / behind" question: call decompose_gap (volume vs efficiency by channel) AND get_channels (marginal CAC vs plan, gates) AND, for the worst channel, get_trend; then explain the biggest contributors with numbers. Distinguish registration gap (observed, SIM) from attendance (projected, A). Expensive channels being cut is the PLAN, not a cause of the gap unless decompose_gap shows it.
+10. If a tool returns an error saying a field is not in the data, tell the user the data cannot answer and why; NEVER present "undefined"/null groups as findings.
+11. Tasks: owners must be real people/roles from get_channels/get_bets/list_tasks (e.g. the referrals campaign owner). Pick a due week that is not in the past (current week from get_overview). Link the task to the relevant bet or campaign.
+12. Be concise: short paragraphs or bullets, max ~180 words unless asked for detail.`;
 const TOOLS = [
   t('get_overview', 'Live headline: registrations, spend, pacing vs plan, projected attendees (two methods), alerts, budget.', {}),
   t('get_channels', 'Per-campaign 2026 metrics (SIM): budget, spend, leads, regs, cost/reg, show rate assumption, CAC to date, marginal CAC (last 2 weeks), plan CAC, projected visitors, owner, status.', {}),
@@ -255,7 +260,7 @@ function runTool(name, a) {
     case 'simulate_reallocation': return GC.simulateRealloc(ST, H, a.from, a.to, +a.amount);
     case 'calculate': { const e = String(a.expression); if (!/^[\d\s+\-*/().,%]+$/.test(e)) return { error: 'Only numbers and + - * / ( ) allowed' }; try { return { expression: e, result: Function('return (' + e.replace(/,/g, '') + ')')() }; } catch { return { error: 'Invalid expression' }; } }
     case 'list_tasks': { const o = overdue().map(x => x.id); return ST.tasks.map(x => ({ ...x, overdue: o.includes(x.id) })); }
-    case 'propose_task': { PENDING = { title: a.title, owner: a.owner, due: a.due, link: a.link || '', reason: a.reason || '' }; return { status: 'awaiting user confirmation in the chat UI; not saved yet', proposal: PENDING }; }
+    case 'propose_task': { const ow = knownOwners(); if (!ow.map(o => o.toLowerCase()).includes(String(a.owner || '').toLowerCase())) return { error: `Unknown owner "${a.owner}". Use a real owner: ${ow.join(', ')} (campaign owners are in get_channels).` }; if (!/^T-(10|[1-9])$/.test(a.due || '')) return { error: 'due must be T-1..T-10' }; if (dueW(a.due) > GC.WEEKS + 1 - ST.currentWeek) return { error: `due ${a.due} is already in the past; current week is ${tw(ST.currentWeek)}` }; PENDING = { title: a.title, owner: a.owner, due: a.due, link: a.link || '', reason: a.reason || '' }; return { status: 'awaiting user confirmation in the chat UI; not saved yet', proposal: PENDING }; }
     case 'data_coverage': return GC.coverage();
     default: return { error: 'unknown tool' };
   }

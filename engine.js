@@ -214,6 +214,9 @@
   // flexible queries: filter + group + aggregate
   function queryLive(st, H, { filter = {}, groupBy = 'channel', metrics = ['spend', 'regs'], weeks } = {}) {
     const L = live(st, H);
+    const VALID = ['channel', 'name', 'owner', 'status', 'week'];
+    const bad = [...Object.keys(filter), ...(groupBy ? [groupBy] : [])].filter(k => !VALID.includes(k));
+    if (bad.length) return { error: `Field(s) not in the 2026 data: ${bad.join(', ')}. The data cannot answer questions that need them.`, validFields: VALID };
     const [w0, w1] = weeks || [1, L.cw];
     let rows = [];
     for (const r of L.rows) for (const w of r.weeks) if (w.w >= w0 && w.w <= Math.min(w1, L.cw)) rows.push({ channel: r.channel, name: r.name, owner: r.owner, status: r.status, week: 'T-' + (WEEKS + 1 - w.w), spend: w.spend, regs: w.regs, leads: w.leads, show: r.show, visitorsExpected: w.regs * r.show });
@@ -225,6 +228,9 @@
   }
   function queryHistory(base, { filter = {}, groupBy = null } = {}) {
     // 2025 person-level records. fields: type, source, channel, registered(bool), status, attended(bool), day1, day2, bothDays, nurtured, optedOut
+    const VALID = ['type', 'source', 'channel', 'registered', 'status', 'attended', 'day1', 'day2', 'bothDays', 'nurtured', 'optedOut', 'regMonth'];
+    const bad = [...Object.keys(filter), ...(groupBy ? [groupBy] : [])].filter(k => !VALID.includes(k));
+    if (bad.length) return { error: `Field(s) not in the data: ${bad.join(', ')}. The data cannot answer questions that need them.`, validFields: VALID };
     let ppl = base.people.map(p => ({ type: p.t, source: p.src, channel: p.ch, registered: !!p.reg, status: p.st, attended: p.d.length > 0, day1: p.d.includes(12), day2: p.d.includes(13), bothDays: p.d.length === 2, nurtured: !!p.nurt, optedOut: !!p.opt, regMonth: p.reg ? p.reg.slice(0, 7) : null }));
     if (!('type' in filter)) filter = { ...filter, type: 'external' };
     for (const [k, v] of Object.entries(filter)) ppl = ppl.filter(x => Array.isArray(v) ? v.map(String).includes(String(x[k])) : String(x[k]) === String(v));
