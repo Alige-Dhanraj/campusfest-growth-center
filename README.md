@@ -9,6 +9,17 @@ Track A: **Attendee Growth**, Bengaluru. North-star metric: **verified unique at
 
 The app is the command centre the campaign team would run the fest from. It mirrors the deck: the same targets, the same five bets, the same green/amber/red gates and the same guardrails.
 
+**Product tour (v2):** Command center (headline gap, burn-up chart, ranked action queue, funnel, channel scorecard) · Monday briefing (one page: what changed, why, gate decisions, 3 actions) · Explain the gap (every registration of the shortfall reconciled) · Channels · Experiments & bets (lifecycle, pass/fail gate conditions, value-vs-cost portfolio) · Execution (task board with cost of delay, weekly actuals with variance tint, decision log) · Plan & model (live scenario sliders, clickable waterfall, assumption register) · 2025 baseline (evidence → 2026 decision).
+
+![Command center](docs/command_center.png)
+
+### Proof: the AI copilot working end to end
+Click **▶ Run guided demo** in the copilot drawer. It runs six questions against live data: diagnose, a follow-up what-if, create a task (with confirmation), check statistical significance, a question the data can't answer, and a 2025 comparison. The full transcript from the live site is in [`docs/copilot_demo_transcript.md`](docs/copilot_demo_transcript.md).
+
+![Copilot demo](docs/demo_drawer.png)
+
+After **Confirm**, the task appears on the Execution board ([screenshot](docs/demo_task_created.png)). Every edit shows a toast with the projection change ("projection 2,587 → 2,601"), so edits visibly flow through every view and the AI.
+
 | Brief capability | Where in the app |
 |---|---|
 | 1 Measure | **1 · Measure**: funnel against plan and 2025, north-star pacing, two forecasts, auto alerts, guardrails, "Why 2,864?" |
