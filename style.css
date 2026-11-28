@@ -1,0 +1,43 @@
+:root{--blue:#1f4fff;--ink:#111;--mut:#6b7280;--line:#e5e7eb;--bg:#f7f8fa;--g:#16a34a;--a:#d97706;--r:#dc2626;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 Inter,system-ui,-apple-system,Segoe UI,sans-serif;color:var(--ink);background:var(--bg)}
+header{display:flex;justify-content:space-between;align-items:center;padding:10px 18px;background:#fff;border-bottom:3px solid var(--blue);gap:12px;flex-wrap:wrap}
+.brand b{color:var(--blue)}.tag{font:11px var(--mono);color:var(--mut);margin-left:8px;text-transform:uppercase}
+.hdr-right{display:flex;gap:8px;align-items:center;font-size:12px}
+button,.btnlike{font:inherit;border:1px solid var(--blue);background:var(--blue);color:#fff;border-radius:6px;padding:5px 10px;cursor:pointer}
+.ghost{background:#fff;color:var(--blue)}select,input,textarea{font:inherit;border:1px solid var(--line);border-radius:6px;padding:4px 6px;background:#fff}
+nav{display:flex;gap:4px;padding:8px 18px;background:#fff;border-bottom:1px solid var(--line)}
+nav button{background:#fff;color:var(--ink);border-color:transparent}nav button.on{border-color:var(--blue);color:var(--blue);font-weight:600}
+#layout{display:grid;grid-template-columns:1fr 400px;height:calc(100vh - 104px)}
+main{overflow:auto;padding:16px 18px}
+aside{border-left:1px solid var(--line);background:#fff;display:flex;flex-direction:column;min-height:0}
+.cp-head{padding:10px 12px;border-bottom:1px solid var(--line);display:flex;flex-direction:column}
+.muted{color:var(--mut);font-size:12px}
+#chat{flex:1;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.msg{padding:8px 10px;border-radius:8px;white-space:pre-wrap;font-size:13px}
+.msg.u{background:var(--blue);color:#fff;align-self:flex-end;max-width:85%}
+.msg.a{background:var(--bg);border:1px solid var(--line)}
+.msg.t{font:11px var(--mono);color:var(--mut);background:none;padding:0 4px}
+.confirm{border:1px dashed var(--blue);border-radius:8px;padding:8px;font-size:13px;background:#eef2ff}
+#suggest{display:flex;flex-wrap:wrap;gap:4px;padding:6px 12px}
+#suggest button{font-size:11px;background:#fff;color:var(--blue);padding:3px 7px}
+#chatForm{display:flex;gap:6px;padding:10px 12px;border-top:1px solid var(--line)}#chatIn{flex:1}
+h2{font-size:18px;margin:4px 0 2px}h3{font:600 11px var(--mono);text-transform:uppercase;color:var(--mut);margin:14px 0 6px;letter-spacing:.04em}
+.sub{color:var(--mut);margin:0 0 12px;font-size:13px}
+.grid{display:grid;gap:12px}.g4{grid-template-columns:repeat(4,1fr)}.g3{grid-template-columns:repeat(3,1fr)}.g2{grid-template-columns:1fr 1fr}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px}
+.kpi .v{font-size:24px;font-weight:700}.kpi .l{font-size:12px;color:var(--mut)}.kpi .d{font-size:12px;margin-top:2px}
+.up{color:var(--g)}.dn{color:var(--r)}
+table{width:100%;border-collapse:collapse;background:#fff;font-size:13px}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}
+th{font:600 11px var(--mono);color:var(--mut);text-transform:uppercase;background:#fafafa}th:first-child,td:first-child{text-align:left}
+td input{width:80px;text-align:right}td select{font-size:12px}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;font-weight:600;color:#fff}
+.green{background:var(--g)}.amber{background:var(--a)}.red{background:var(--r)}.grey{background:#9ca3af}
+.funnel .st{display:flex;align-items:center;gap:10px;margin:4px 0}.funnel .bar{height:26px;background:var(--blue);border-radius:4px;color:#fff;display:flex;align-items:center;padding:0 8px;font-weight:600;font-size:13px;white-space:nowrap}
+.funnel .ghostbar{height:6px;background:#c7d2fe;border-radius:3px;margin-top:2px}
+.alert{border-left:4px solid var(--r);background:#fff5f5;padding:8px 10px;border-radius:6px;margin:6px 0;font-size:13px}
+.alert.ok{border-color:var(--g);background:#f0fdf4}.alert.warn{border-color:var(--a);background:#fffbeb}
+.small{font-size:12px}.mono{font-family:var(--mono)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+canvas{max-height:240px}
+@media(max-width:1000px){#layout{grid-template-columns:1fr;height:auto}aside{height:70vh}.g4,.g3,.g2{grid-template-columns:1fr 1fr}}
+td:nth-child(2){text-align:left}
