@@ -41,7 +41,7 @@
       spend: Object.values(spend).reduce((a, b) => a + b, 0),
       statuses: count(regsAll.map(p => p.st)),
       waitlistedOrInterestedNoShow: regsAll.filter(p => (p.st === 'waitlisted' || p.st === 'interested') && !p.d.length).length,
-      nurture: { nurtured: nurtured.length, nurturedShow: nurtured.filter(p => p.d.length).length / nurtured.length, notNurtured: notN.length, notNurturedShow: notN.filter(p => p.d.length).length / notN.length },
+      nurture: { nurtured: nurtured.length, nurturedShow: nurtured.length ? nurtured.filter(p => p.d.length).length / nurtured.length : null, notNurtured: notN.length, notNurturedShow: notN.length ? notN.filter(p => p.d.length).length / notN.length : null },
       optedOut: ext.filter(p => p.opt).length,
       channels: ch, curve, targets: base.targets,
     };
@@ -107,7 +107,11 @@
   // ---------- live 2026 metrics ----------
   function live(st, H) {
     const cw = st.currentWeek;
-    const de = depositEffect(st); const uplift = de && de.significant && de.liftPts > 0 ? de.liftPts / 100 : (st.depositUpliftPlan ?? 0.03); const upliftSrc = de && de.significant ? 'measured (deposit test)' : 'A: plan assumption +3 pts until the deposit test reads';
+    const de = depositEffect(st);
+    const dePass = de && de.significant && de.liftPts > 0 && (de.completionDrop == null || de.completionDrop <= 0.25);
+    const deFail = de && ((de.significant && de.liftPts <= 0) || (de.completionDrop != null && de.completionDrop > 0.25));
+    const uplift = dePass ? de.liftPts / 100 : deFail ? 0 : (st.depositUpliftPlan ?? 0.03);
+    const upliftSrc = dePass ? 'measured 72-hr reconfirmation lift applied to show rate (A: proxy for event-day attendance)' : deFail ? 'deposit test failed its gate: no uplift applied' : 'A: plan assumption +3 pts until the deposit test reads (not yet significant/started)';
     const share = H.curve[cw - 1] || 1;                 // S: share of final registrations normally in by now
     const rows = st.campaigns.map(c => {
       const ws = c.weeks.filter(x => x.w <= cw);
@@ -118,9 +122,9 @@
       const projRegs = c.status === 'stopped' ? regs : regs / sh;
       const projSpend = c.status === 'stopped' ? spend : Math.min(c.budget, spend / sh);
       return { ...c, spend, regs, leads, show, projRegs, projSpend,
-        costPerReg: regs ? spend / regs : null, cacVisitor: regs ? spend / (regs * show) : null,
-        recentCacVisitor: l2r ? l2s / (l2r * show) : null,
-        planCacVisitor: c.planCostPerReg / show, budgetUsed: spend / c.budget,
+        costPerReg: regs ? spend / regs : null, cacVisitor: regs ? spend / (regs * show * (c.overlap ?? 1)) : null,
+        recentCacVisitor: l2r ? l2s / (l2r * show * (c.overlap ?? 1)) : null,
+        planCacVisitor: c.planCostPerReg / (show * (c.overlap ?? 1)), // incremental-visitor CAC (league x0.7 overlap) budgetUsed: spend / c.budget,
         grossVisitors: projRegs * show, projVisitors: projRegs * show * (c.overlap ?? 1) };
     });
     const regs = sum(rows, 'regs'), spend = sum(rows, 'spend'), leads = sum(rows, 'leads');
@@ -133,7 +137,7 @@
     const provenLive = proven.filter(r => r.recentCacVisitor && r.status !== 'stopped').sort((a, b) => b.recentCacVisitor - a.recentCacVisitor);
     const bet1 = provenLive.length ? provenLive[0].recentCacVisitor : null, bet1Channel = provenLive.length ? provenLive[0].name : null;
     return { cw, share, rows, regs, spend, leads, projRegs: Math.round(projRegs), projected, cap: CAP, walkins: WALKINS,
-      plan: { base: 2864, stretch: 3584, safe: 2494, goal2025: 2200, regs: 3430, regsFromCampaignPlans: Math.round(st.campaigns.reduce((a, c) => a + planRegsC(c), 0)), leads: 4290, budget: sum(st.campaigns, 'budget'), approvedBudget: 300000, planRegsToDate, note: 'base/stretch/regs are the deck targets (A); budget = sum of current campaign budgets' },
+      plan: { base: 2864, stretch: 3584, safe: 2494, goal2025: 2200, regs: 3430, planRegsFromCampaignBudgets: Math.round(st.campaigns.reduce((a, c) => a + planRegsC(c), 0)), leads: 4290, budget: sum(st.campaigns, 'budget'), approvedBudget: 300000, planRegsToDate, note: 'base/stretch/regs are the deck targets (A); budget = sum of current campaign budgets' },
       pacing: regs / planRegsToDate, budgetPlanned: sum(st.campaigns, 'budget'), bet1Signal: bet1, bet1Channel,
       blendedCac: spend / Math.max(1, sum(rows.map(r => ({ v: r.regs * r.show })), 'v')),
       projCac: sum(rows, 'projSpend') / Math.max(1, projReg_vis), // campaign spend / campaign-attributed visitors (walk-ins excluded)
@@ -154,6 +158,7 @@
       return res('amber', e.liftPts, d, 'extend test or lower deposit'); }
     if (b.id === 3) { const r = X.reactivation; const z = r && ztest(r.messaged.registered, r.messaged.n, r.holdout.registered, r.holdout.n); if (!z) return res('no data', null, 'no holdout data', 'not started');
       const d = `registration rate ${(z.p1 * 100).toFixed(1)}% messaged vs ${(z.p2 * 100).toFixed(1)}% holdout = ${z.liftPts} pts (z=${z.z}, ${z.significant ? 'significant' : 'not significant'}); gate green >=15, amber 8-15, red <8`;
+      if (!z.significant) return res('amber', z.liftPts, d + ' -> INCONCLUSIVE (not significant)', 'keep running / grow sample before deciding');
       return z.liftPts >= 15 ? res('green', z.liftPts, d, 'extend to the 2024 list') : z.liftPts >= 8 ? res('amber', z.liftPts, d, 'change message and offer') : res('red', z.liftPts, d, 'stop, free CRM time'); }
     if (b.id === 4) { const g = X.league; if (!g || g.teamsSigned == null) return res('no data', null, 'no sign-ups yet', 'recruit teams');
       const fan = g.fanRsvps != null && g.teamsSigned ? g.fanRsvps / (g.teamsSigned * (g.fansPerTeamPlanned || 12)) : null;
@@ -179,6 +184,7 @@
     const f = L.rows.find(r => r.channel === from || r.name === from), t = L.rows.find(r => r.channel === to || r.name === to);
     if (!f || !t) return { error: 'Unknown channel. Valid: ' + L.rows.map(r => r.channel).join(', ') };
     if (f === t) return { error: 'From and to must be different channels.' };
+    if (!(t.budget > 0)) return { error: `${t.name} has no budget; set a budget before moving money into it.` };
     if (!(amount > 0)) return { error: 'Amount must be a positive number of rupees.' };
     const remaining = f.budget - f.spend;
     if (amount > remaining) return { error: `Only Rs ${Math.round(remaining)} of ${f.name}'s budget is unspent (budget Rs ${f.budget} - spent Rs ${f.spend}); you can't move more than that.` };
@@ -188,10 +194,11 @@
     const usable = Math.min(amount, headroom);
     const lost = amount / fc, gained = usable / tc;
     return { from: f.name, to: t.name, amount, absorbedByReceivingChannel: usable, fromCacVisitor: Math.round(fc), toMarginalCacVisitor: Math.round(tc), visitorsLost: Math.round(lost), visitorsGained: Math.round(gained), netVisitors: Math.round(gained - lost),
-      newProjected: Math.min(L.cap, L.projected + Math.round(gained - lost)), warning: usable < amount ? `${t.name} can only absorb Rs ${Math.round(usable)} of the Rs ${amount} (cap: +100% of its Rs ${t.budget} budget); the rest would sit unspent, so this move is NOT recommended at this size.` : null, type: 'SCENARIO estimate, not a forecast', assumption: 'A: receiving channel marginal CAC = recent CAC x sqrt(1 + amount/budget) (diminishing returns), floored at 90% of plan CAC; receiving channel can absorb at most +100% of its budget; source channel loses visitors at its recent CAC', formula: 'net = amount / toMarginalCAC - amount / fromCAC' };
+      newProjected: Math.min(L.cap, L.projected + Math.round(gained - lost)), warning: usable < amount ? `${t.name} can only absorb Rs ${Math.round(usable)} of the Rs ${amount} (cap: +100% of its Rs ${t.budget} budget); the rest still leaves the source channel and is counted as lost, so this move is NOT recommended at this size.` : null, type: 'SCENARIO estimate, not a forecast', assumption: 'A: receiving channel marginal CAC = recent CAC x sqrt(1 + amount/budget) (diminishing returns), floored at 90% of plan CAC; receiving channel can absorb at most +100% of its budget; source channel loses visitors at its recent CAC', formula: 'net = amount / toMarginalCAC - amount / fromCAC' };
   }
 
 
+  const peakOccupancy = att => att * VISIT_DAYS * PEAK_SHARE / SEATS_PER_DAY; // peak-day seats used / 2,500
   function alertsList(st, H) {
     const L = live(st, H), F = forecasts(st, H), out = [];
     const cum = w => st.campaigns.reduce((s, c) => s + c.weeks.filter(x => x.w <= w).reduce((t, x) => t + x.regs, 0), 0);
@@ -210,8 +217,8 @@
     const g = st.guard || {};
     if (g.nps != null && g.nps < 30) out.push({ level: 'red', type: 'nps', text: `NPS ${g.nps} is below the +30 alert limit.` });
     if (g.complaintsPct != null && g.complaintsPct > 2) out.push({ level: 'red', type: 'complaints', text: `Deposit complaints ${g.complaintsPct}% exceed the 2% alert limit.` });
-    const seat = Math.min(F.seasonal.attendees, CAP) * VISIT_DAYS / (SEATS_PER_DAY * 2);
-    if (seat >= 0.95) out.push({ level: 'red', type: 'capacity', text: `Projected capacity use ${Math.round(seat * 100)}% of seat-days >= 95% alert.` });
+    const seat = peakOccupancy(F.seasonal.attendees);
+    if (seat >= 0.95) out.push({ level: 'red', type: 'capacity', text: `Projected peak-day occupancy ${Math.round(seat * 100)}% of 2,500 seats >= 95% alert.` });
     for (const t of st.tasks) if (t.status !== 'done' && (+String(t.due).replace(/\D/g, '') || 0) > WEEKS + 1 - st.currentWeek) out.push({ level: 'red', type: 'task', text: `Overdue task: "${t.title}" (${t.owner}, due ${t.due}).` });
     return out;
   }
@@ -243,7 +250,7 @@
         planCostPerReg: Math.round(r.planCostPerReg), actualCostPerReg: r.costPerReg ? Math.round(r.costPerReg) : null };
     });
     const tot = k => out.reduce((a, x) => a + x[k], 0);
-    return { formula: 'gap = volume effect (spend - plan spend)/plan cost per reg + efficiency effect (actual regs - spend/plan cost per reg)', byChannel: out.sort((a, b) => a.gap - b.gap),
+    return { formula: 'gap = volume effect [(spend - plan spend) / plan cost per reg: regs lost/gained by spending less/more than plan] + efficiency effect [actual regs - spend / plan cost per reg: regs lost/gained because each rupee bought fewer/more regs than plan]. The two sum exactly to the gap.', byChannel: out.sort((a, b) => a.gap - b.gap),
       total: { planRegsToDate: tot('planRegsToDate'), actualRegs: tot('actualRegs'), gap: tot('gap'), volumeEffect: tot('volumeEffect'), efficiencyEffect: tot('efficiencyEffect') },
       stage: L.rows.filter(r => H.channels[r.channel] && r.leads).map(r => ({ channel: r.name, leadToReg2026: +(r.regs / r.leads).toFixed(3), leadToReg2025: +(H.channels[r.channel].regs / H.channels[r.channel].leads).toFixed(3) })),
       stageNote: 'Lead->registration conversion vs 2025 by channel (2026 SIM). Registration->attendance is unobservable before event days.',
@@ -266,7 +273,7 @@
         { bet: 'College league pilot', lift: 130, calc: '(120 players x 95% + 120 fans x 60%) x 0.7 overlap haircut', tag: 'A' },
         { bet: 'Bring-a-friend day-2 pass', lift: 76, calc: '725 two-day visitors x 20% invite x 70% turn up x 0.75 overlap haircut', tag: 'S base, A rates' } ],
       funnel: '~1.1M impressions x 0.39% = 4,290 leads x 80% = 3,432 (deck rounds to 3,430) regs x 79.9% = 2,739 + 125 walk-ins = 2,864',
-      registrationBridge: '3,430 regs = 2,964 channel (campaign plans: budget / plan cost per reg) + 240 league players&fans + 181 reactivation + ~45 friend-pass (starts T-2, not yet a campaign). These are REGISTRATIONS; the waterfall lifts (+320, +134 ...) are net incremental ATTENDEES after overlap, so they do not add up to registrations one-for-one. League: 240 regs x 77.5% = 186 gross visitors x 0.7 overlap = 130 incremental.',
+      registrationBridge: '3,430 regs = 2,964 channel (campaign plans: budget / plan cost per reg) + 240 league players&fans + 181 reactivation + ~45 friend-pass (A: planning assumption, not derived from the friend experiment; starts T-2, not yet a campaign). These are REGISTRATIONS; the waterfall lifts (+320, +134 ...) are net incremental ATTENDEES after overlap, so they do not add up to registrations one-for-one. League: 240 regs x 77.5% = 186 gross visitors x 0.7 overlap = 130 incremental.',
       stretch: 'plan 2,864 + 1,000 lever upside (70% paid cut, 40-team league, 25% reactivation) = 3,864, capped at 3,584 by venue',
       cap: '2,500 seats/day / (51.5% of visits on peak day x 1.354 visit-days per attendee) = 3,584 (S ratios)',
       safe: '2,494 = weaker lifts + new-channel CAC 2.5x', cac: 'Rs 2.74L / 2,050 = Rs 134 (2025) -> Rs 3L / 2,864 = Rs 105 (plan)',
@@ -312,5 +319,5 @@
     return { scope: '2025 actual (S), deduplicated people', filter, groupBy, groups: Object.fromEntries(Object.entries(g).map(([k, v]) => [k, agg(v)])) };
   }
 
-  G.GC = { planToDate, ztest, depositEffect, alertsList, forecasts, decompose, trend, targetDerivation, coverage, queryLive, queryHistory,  WEEKS, CAP, WALKINS, CH_LABEL, hist, seed2026, live, betStatus, bottleneck, simulateRealloc, sum, count };
+  G.GC = { peakOccupancy, planToDate, ztest, depositEffect, alertsList, forecasts, decompose, trend, targetDerivation, coverage, queryLive, queryHistory,  WEEKS, CAP, WALKINS, CH_LABEL, hist, seed2026, live, betStatus, bottleneck, simulateRealloc, sum, count };
 })(typeof window !== 'undefined' ? window : globalThis);

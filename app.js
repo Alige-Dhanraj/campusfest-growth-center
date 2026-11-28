@@ -42,7 +42,7 @@ const overdue = () => ST.tasks.filter(t => t.status !== 'done' && dueW(t.due) > 
 
 function overview(L) {
   const F = GC.forecasts(ST, H);
-  const seatDays = Math.round(Math.min(F.seasonal.attendees, L.cap) * 1.354);
+  const peak = GC.peakOccupancy(Math.min(F.seasonal.attendees, L.cap));
   const st = r => r;
   return `${banner()}
   <h2>Are we on track for 2,864 verified unique attendees?</h2><p class="sub">Data as of ${tw(L.cw)} (week ${L.cw} of 10). North-star: each external person once, admitted + verified at the gate.</p>
@@ -64,7 +64,7 @@ function overview(L) {
   </div>
   <h3>Guardrail metrics · alert limits (deck slide 3)</h3>
   <div class="grid g4">
-    ${guard('Capacity use', pct(seatDays / 5000), `${fmt(seatDays)} of 5,000 seat-days projected · alert at 95%`, seatDays / 5000 < .95)}
+    ${guard('Peak-day occupancy', pct(peak), `${fmt(peak * 2500)} of 2,500 seats on the busier day (attendees × 1.354 × 51.5%); deck view: ${pct(Math.min(F.seasonal.attendees, L.cap) * 1.354 / 5000)} of 5,000 seat-days · alert at 95% peak-day`, peak < .95)}
     ${guard('Worst marginal CAC', rs(Math.max(...L.rows.filter(r => r.recentCacVisitor && r.status !== 'stopped').map(r => r.recentCacVisitor))), 'last 2 weeks, per channel · alert above ₹200', Math.max(...L.rows.filter(r => r.recentCacVisitor && r.status !== 'stopped').map(r => r.recentCacVisitor)) <= 200)}
     ${guard('NPS (would-recommend)', ST.guard.nps == null ? 'no data yet' : ST.guard.nps, 'gate survey on event days · alert below +30', ST.guard.nps == null ? null : ST.guard.nps >= 30)}
     ${guard('Deposit complaints', ST.guard.complaintsPct == null ? 'no data yet' : ST.guard.complaintsPct + '%', 'deposit test starts T-4 · alert above 2%', ST.guard.complaintsPct == null ? null : ST.guard.complaintsPct <= 2)}
@@ -250,7 +250,7 @@ function t(name, description, properties, required = []) { return { type: 'funct
 function runTool(name, a) {
   const L = GC.live(ST, H), r = x => typeof x === 'number' ? Math.round(x * 100) / 100 : x;
   switch (name) {
-    case 'get_overview': { const F = GC.forecasts(ST, H); return { asOf: tw(L.cw), weekOf10: L.cw, regsToDate: L.regs, planRegsToDate: L.plan.planRegsToDate, pacingVsPlan: r(L.pacing), spendToDate: L.spend, budget: 300000, budgetPlannedAcrossCampaigns: L.budgetPlanned, blendedCacExpectedVisitor: r(L.blendedCac), projectedAttendees: { linear: F.linear.attendees, seasonal: F.seasonal.attendees }, plan: L.plan, cap: L.cap, alerts: GC.alertsList(ST, H), guardrailInputs: ST.guard, provenance: 'SIM (2026 scenario) + A (plan)' }; }
+    case 'get_overview': { const F = GC.forecasts(ST, H); return { asOf: tw(L.cw), weekOf10: L.cw, regsToDate: L.regs, planRegsToDate: L.plan.planRegsToDate, pacingVsPlan: r(L.pacing), spendToDate: L.spend, approvedBudget: 300000, currentCampaignBudgets: L.plan.budget, budgetNote: 'approvedBudget = 2026 approved Rs 3L (A); currentCampaignBudgets = sum of campaign budgets as edited', blendedCacExpectedVisitor: r(L.blendedCac), projectedAttendees: { linear: F.linear.attendees, seasonal: F.seasonal.attendees }, plan: L.plan, cap: L.cap, alerts: GC.alertsList(ST, H), guardrailInputs: ST.guard, provenance: 'SIM (2026 scenario) + A (plan)' }; }
     case 'get_channels': return L.rows.map(x => ({ channel: x.channel, name: x.name, group: ['paid_social', 'creators'].includes(x.channel) ? 'expensive: being cut per plan (deck)' : ['league', 'reactivation'].includes(x.channel) ? 'new bet' : 'proven channel (deck)', owner: x.owner, status: x.status, budget: x.budget, spend: x.spend, budgetUsed: r(x.budgetUsed), leads: x.leads, regs: x.regs, costPerReg: r(x.costPerReg), showRateAssumed: r(x.show), cacToDate: r(x.cacVisitor), marginalCac2wk: r(x.recentCacVisitor), planCac: r(x.planCacVisitor), projectedVisitors: Math.round(x.projVisitors), provenance: x.tag }));
     case 'get_trend': return GC.trend(ST, H, a.channel, a.metric);
     case 'decompose_gap': return GC.decompose(ST, H);
